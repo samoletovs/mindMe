@@ -264,7 +264,7 @@ def test_bounded_connected_notes_are_not_reported_as_missing(context: dict) -> N
     context["complete"] = False
     context["coverage"] = {"candidate_files": 150, "read_files": 16, "included_notes": 11}
     context["warnings"] = [
-        "Initial source baseline; these records are not changes since yesterday.",
+        "Initial source baseline. These records are not changes since yesterday.",
         "Some source excerpts are shortened; source links retain the full permitted context.",
         "Source context is bounded; some eligible records remain unprocessed and may have changed.",
     ]

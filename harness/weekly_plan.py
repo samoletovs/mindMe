@@ -8,6 +8,7 @@ from typing import Any
 from urllib.parse import quote, urlsplit
 
 from briefing_plan import PROPOSAL_ACTIONS, PlanError, plan_schema, safe_text, task_due, validate_plan
+from briefing_sources import INITIAL_BASELINE_WARNING
 from telegram_format import escaped_chunks, pack_html_blocks
 from telegram_format import (
     escape as _escape, excerpt as _excerpt, github_link as _github_link,
@@ -140,7 +141,7 @@ def _source_notice(context: dict[str, Any]) -> str:
                 "due tasks are still listed independently.",
                 "this is not a complete task inventory.",
             ).replace(
-                "Initial source baseline. These records are not changes since yesterday.",
+                INITIAL_BASELINE_WARNING,
                 "First review with this format. These notes are not new progress.",
             ).replace("source records", "notes").replace("the model evidence packet", "this review")
         if isinstance(warning, str) and _units(_escape(warning)) <= 160:
