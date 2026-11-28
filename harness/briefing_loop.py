@@ -613,7 +613,7 @@ class BriefingLoop:
         if not records:
             return "No learned corrections are stored."
         return "\n\n".join(
-            f"{item['id']} [{item['kind']}; {'active' if item.get('active', True) else 'superseded'}]\n{item['text']}"
+            f"{item['id']} [{item['kind']} · {'active' if item.get('active', True) else 'superseded'}]\n{item['text']}"
             for item in records
         )
 

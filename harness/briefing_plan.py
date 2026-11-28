@@ -23,7 +23,7 @@ MAX_REASON_TEXT = 500
 PROPOSAL_ACTIONS = {
     "research": (
         "Research", "Start research",
-        "One public question, at most 5 sources, one short report; no further jobs. "
+        "One public question, at most 5 sources, one short report. No further jobs. "
         "Uses the current research service.",
     ),
     "create_task": (
@@ -33,13 +33,13 @@ PROPOSAL_ACTIONS = {
     ),
     "review_task": (
         "Next step", "Select next step",
-        "Select this next action only. The existing task stays open; approval "
+        "Select this next action only. The existing task stays open. Approval "
         "does not complete it.",
     ),
     "update_task": (
         "Edit task", "Approve edit",
         "Prepare one edit for review. Only the next-action field changes when "
-        "that edit is applied; the task is not completed.",
+        "that edit is applied. The task is not completed.",
     ),
 }
 RETRYABLE_PLAN_ERRORS = frozenset({
@@ -136,7 +136,7 @@ def task_timing(task: dict[str, Any], today: date) -> str:
         parts.append("Selected for today")
     if task.get("waiting_for"):
         parts.append("Waiting: " + task["waiting_for"])
-    return "; ".join(parts)
+    return " · ".join(parts)
 
 
 def source_map(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
@@ -193,8 +193,8 @@ def model_input(context: dict[str, Any], memories: list[dict[str, Any]]) -> dict
     warnings = list(context.get("warnings", []))
     if deferred:
         warnings.append(
-            f"{deferred} source records were not included in the model evidence packet; "
-            "due tasks are still listed independently."
+            f"{deferred} source records were not included in the model evidence packet. "
+            "Due tasks are still listed independently."
         )
     return {
         "date": context["date"],
@@ -422,7 +422,7 @@ def render_briefing(
     if freshness and freshness.get("status") != "current":
         age = freshness.get("age_days")
         status = f"{age} days old" if type(age) is int and age >= 0 else "unavailable or undated"
-        notices.append(f"Personal snapshot {status}; its counts and journal are not used.")
+        notices.append(f"Personal snapshot {status}. Its counts and journal are not used.")
     if context.get("warnings"):
         notices.append("Some source detail is missing or abbreviated. This is a partial view.")
     if notices:
@@ -438,7 +438,7 @@ def render_briefing(
         timing, _ = excerpt(task_timing(task, today), 230)
         if word_count(timing) > 20:
             timing = escape(task_timing({**task, "waiting_for": ""}, today))
-            timing += "; waiting details: /briefing details"
+            timing += ". Waiting details: /briefing details"
         source = github_link(task.get("url"), "Open task")
         lines.append(f"<b>One focus</b>\n{title}\n{action}\n{timing}" + (f"\n{source}" if source else ""))
     else:

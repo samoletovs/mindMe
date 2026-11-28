@@ -218,7 +218,7 @@ class DailyEvolve(ReviewFeedback):
             lines.append("Nothing new to suggest from the sources checked.")
         for finding in review["findings"]:
             lines.append(f"{finding['id']} ({BASIS_LABELS[finding['basis']]}): {finding['statement']}")
-        lines.append("Reply to a finding or use its buttons. /evolve feedback lists feedback; /evolve forget YYYY-MM-DD removes it.")
+        lines.append("Reply to a finding or use its buttons. /evolve feedback lists feedback. /evolve forget YYYY-MM-DD removes it.")
         return "\n\n".join(lines)
 
     def target(self, message_id: object) -> tuple[str, str] | None:

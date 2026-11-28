@@ -113,8 +113,8 @@ def _snapshot_notice(context: dict[str, Any]) -> str:
     if status == "stale" and isinstance(age, int) and not isinstance(age, bool) and 0 <= age < 10000:
         mirror = f"Your personal snapshot is {age} days old"
     return (
-        mirror + ". It is separate from your connected notes; "
-        "no details from the snapshot are used here."
+        mirror + ". It is separate from your connected notes. "
+        "No details from the snapshot are used here."
     )
 
 
@@ -138,8 +138,8 @@ def _source_notice(context: dict[str, Any]) -> str:
     for warning in warnings[:2]:
         if isinstance(warning, str):
             warning = warning.replace(
-                "due tasks are still listed independently.",
-                "this is not a complete task inventory.",
+                "Due tasks are still listed independently.",
+                "This is not a complete task inventory.",
             ).replace(
                 INITIAL_BASELINE_WARNING,
                 "First review with this format. These notes are not new progress.",
