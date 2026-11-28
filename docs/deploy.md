@@ -691,6 +691,14 @@ content-free line:
 reply text is logged. If the alert fires again, query `daily review answer` with the
 *Querying telemetry* recipe: the error and position say what to fix next.
 
+**Deployed** 2026-11-28 11:46 UTC from `8628942` with
+`func azure functionapp publish func-mindme-ymcptc --python` (12 functions), after
+`check-deploy-readiness.ps1` returned READY and the Key Vault checks passed. Afterwards
+`/api/health` returned 200 on both hosts and the 12:00 UTC `reaper_poll_timer` tick
+succeeded. The only error lines were the host's `Exception encountered while listening to
+EventStream` / `The request stream was aborted.` at the instance swap (11:49:44 UTC). The
+next 07:30 UTC run is the real test.
+
 > **Status (2026-06-30): LIVE.** The bot runs on **`func-mindme-ymcptc`** in
 > `foundrylab-rg` / `swedencentral`. Telegram webhook is connected and the
 > Foundry `companion` agent calls back to this app. Do not infer the current
