@@ -43,6 +43,10 @@ _FILE_PAGE_SIZE = 100
 
 # Copilot coding-agent author logins vary by surface (REST vs. app install).
 _AGENT_LOGINS = {"copilot-swe-agent", "app/copilot-swe-agent", "copilot"}
+# Since mid-November 2026 the agent opens PRs as the account that assigned it, so a
+# same-repository copilot/ branch with Copilot among the assignees is also its PR.
+_AGENT_ASSIGNEE = "Copilot"
+_AGENT_BRANCH_PREFIX = "copilot/"
 
 log = logging.getLogger("mindMe.reapers")
 
@@ -157,6 +161,23 @@ def _is_agent(login: str) -> bool:
     return low in _AGENT_LOGINS or low.startswith("copilot")
 
 
+def _is_agent_pr(pr: dict) -> bool:
+    """True if a REST pull belongs to the Copilot coding agent: the agent is the
+    author, or the PR comes from a same-repository ``copilot/`` branch with Copilot
+    among its assignees (the reaper workflows apply the same rule)."""
+    if _is_agent(((pr.get("user") or {}).get("login")) or ""):
+        return True
+    head = pr.get("head") or {}
+    head_repo = ((head.get("repo") or {}).get("full_name")) or ""
+    base_repo = (((pr.get("base") or {}).get("repo") or {}).get("full_name")) or ""
+    return bool(
+        head_repo
+        and head_repo == base_repo
+        and (head.get("ref") or "").startswith(_AGENT_BRANCH_PREFIX)
+        and any((a or {}).get("login") == _AGENT_ASSIGNEE for a in pr.get("assignees") or [])
+    )
+
+
 def _is_finished_title(title: str) -> bool:
     """True unless the PR is still marked in-progress ("[WIP] …" / "WIP: …")."""
     low = (title or "").lower().strip()
@@ -193,7 +214,7 @@ def _pr_matches(target: ReaperTarget, title: str, head_ref: str, paths: list[str
 
 
 def _open_agent_prs(client: httpx.Client, repo: str, token: str) -> list[tuple[int, str, str]]:
-    """Open, non-WIP PRs authored by the Copilot agent as ``(number, title, head_ref)``."""
+    """Open, non-WIP Copilot coding-agent PRs as ``(number, title, head_ref)``."""
     resp = client.get(
         f"{GITHUB_API}/repos/{repo}/pulls",
         headers=_headers(token),
@@ -202,8 +223,7 @@ def _open_agent_prs(client: httpx.Client, repo: str, token: str) -> list[tuple[i
     resp.raise_for_status()
     prs: list[tuple[int, str, str]] = []
     for pr in resp.json():
-        login = ((pr.get("user") or {}).get("login")) or ""
-        if not _is_agent(login):
+        if not _is_agent_pr(pr):
             continue
         title = pr.get("title") or ""
         if not _is_finished_title(title):
