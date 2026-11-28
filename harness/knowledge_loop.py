@@ -112,8 +112,8 @@ class KnowledgeLoop:
             if clarify:
                 self._send_bound(
                     request_id,
-                    "Please quote the idea or sentence you mean. I cannot tell which one you mean; "
-                    "the saved note may list ideas in a different order. No action was taken.", refs, today,
+                    "Please quote the idea or sentence you mean. I cannot tell which one you mean. "
+                    "The saved note may list ideas in a different order. No action was taken.", refs, today,
                 )
                 return True
             self._synthesize(context["sources"], text, action, request_id, today, shown_text=shown)
@@ -331,7 +331,7 @@ class KnowledgeLoop:
             page = int(pieces[1]) if len(pieces) == 2 and pieces[1].isdigit() else 1
             state = self.store.read()["knowledge"]
             rows = [
-                f"Request {identifier}: {item['status']}; {item['created_on']}; expires {item['expires_on']}"
+                f"Request {identifier}: {item['status']} · {item['created_on']} · expires {item['expires_on']}"
                 for identifier, item in state["requests"].items()
             ] + [
                 f"Binding {identifier}: expires {item['expires_on']}; "
@@ -414,7 +414,7 @@ class KnowledgeLoop:
         refs = "\n".join(f"{path} @ {sha}" for path, sha in item["sources"].items())
         return (
             f"{identifier} [{item.get('kind', 'topic')}; {'active' if item.get('active', True) else 'replaced'}]\n{text}\n"
-            f"{refs}\nCreated {item['created_on']}; expires {item.get('expires_on', 'when the source changes or is deleted')}; "
+            f"{refs}\nCreated {item['created_on']} · expires {item.get('expires_on', 'when the source changes or is deleted')} · "
             f"used {item.get('use_count', 0)}, last used {item.get('last_used_on') or 'never'}"
             + (f"\nReplaces: {item['supersedes']}" if item.get("supersedes") else "")
         )

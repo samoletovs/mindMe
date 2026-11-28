@@ -472,13 +472,13 @@ def test_open_work_is_html_escaped_and_cannot_inject_a_link(context: dict) -> No
 
 def test_daily_packet_warning_does_not_claim_weekly_due_task_inventory(context: dict) -> None:
     context["warnings"] = [
-        "6 source records were not included in the model evidence packet; "
-        "due tasks are still listed independently."
+        "6 source records were not included in the model evidence packet. "
+        "Due tasks are still listed independently."
     ]
     text = render(validate(raw_plan(context), context), context)
     assert "6 notes were not included in this review" in text
     assert "not a complete task inventory" in text
-    assert "due tasks are still listed independently" not in text
+    assert "listed independently" not in text
 
 
 def test_due_tasks_show_real_dates_and_links_with_at_most_three_rows(context: dict) -> None:
@@ -706,7 +706,7 @@ def test_existing_pending_task_revision_renders_exact_edit_not_selection(context
     assert "Set next action to:\n" + new_action in visible
     assert "Prepare one edit for review" in visible
     assert "Only the next-action field changes" in visible
-    assert "the task is not completed" in visible
+    assert "The task is not completed" in visible
     assert "Select this next action only" not in visible
     assert keyboard[0] == [{
         "text": "Approve edit", "callback_data": f"brief1|approve|{proposal['id']}",

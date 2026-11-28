@@ -1129,7 +1129,7 @@ class TaskAssist:
                 return {
                     "type": "draft", "kind": "draft", "title": "Mixed date change not prepared",
                     "action": "refine",
-                    "body": f"TaskService only supports one date field per change; it cannot combine {unsupported} with other fields in one proposal. No change was prepared.",
+                    "body": f"TaskService supports only one date field per change. It cannot combine {unsupported} with other fields in one proposal. No change was prepared.",
                     "saved": False, "undo_available": False,
                 }
             allow_autoapply = self._date_autoapply_allowed(changes, message, owner_today)

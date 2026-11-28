@@ -341,7 +341,7 @@ class TaskService:
                 else "Research the approved public question." if kind == "research"
                 else "Save the exact task changes shown below."
             ),
-            "why": "An explicit owner request; no other task or commitment changes.",
+            "why": "An explicit owner request. No other task or commitment changes.",
             "source_path": source["path"], "source_revision": source["revision"],
             "source_digest": source["digest"], "source_url": source["url"],
             "status": "pending", "created_on": today.isoformat(),

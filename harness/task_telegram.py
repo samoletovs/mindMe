@@ -290,8 +290,8 @@ class TaskTelegram:
             self.send(escape(self.service.loop._receipt_text(result)), None)
         else:
             self.send(
-                "Reply approve or decline to this action. Changes need a fresh proposal in Tasks; "
-                "this message does not authorize completion or other work.", None,
+                "Reply approve or decline to this action. Changes need a fresh proposal in Tasks. "
+                "This message does not authorize completion or other work.", None,
             )
         self._sent(event)
         return True
