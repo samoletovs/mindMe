@@ -13,6 +13,7 @@ logged (AGENTS.md rule 1).
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
 from typing import Any
@@ -81,6 +82,83 @@ class ResponseOutcome:
             f"input_tokens={_shown(self.input_tokens)} output_tokens={_shown(self.output_tokens)} "
             f"reasoning_tokens={_shown(self.reasoning_tokens)}"
         )
+
+
+_FENCE = re.compile(r"\A```[a-zA-Z]*\s*\n(.*)\n\s*```\Z", re.DOTALL)
+_DECODER = json.JSONDecoder(strict=False)
+
+
+@dataclass(frozen=True)
+class ParsedObject:
+    """A JSON object read from a reply, and how it was read, without any of its text.
+
+    ``via`` is "direct" for a plain parse; otherwise it names the tolerance that was
+    needed ("trailing_data", "fenced"). ``error`` is a snake_case form of the
+    JSON decoder's fixed message (for example "extra_data", "expecting_value") with
+    its character position, which say what broke but never what was written.
+    """
+
+    value: dict | None
+    via: str
+    error: str
+    position: int | None
+    length: int
+    parts: int
+
+    def describe(self) -> str:
+        return (
+            f"via={self.via} error={self.error} pos={_shown(self.position)} "
+            f"length={self.length} parts={self.parts}"
+        )
+
+
+def _text_parts(response: Any) -> list[str]:
+    output = getattr(response, "output", None)
+    if not isinstance(output, (list, tuple)):
+        return []
+    parts = []
+    for item in output:
+        if getattr(item, "type", None) != "message":
+            continue
+        for part in getattr(item, "content", None) or ():
+            text = getattr(part, "text", None)
+            if getattr(part, "type", None) == "output_text" and isinstance(text, str):
+                parts.append(text)
+    return parts
+
+
+def _decode(text: str) -> tuple[dict | None, str, str, int | None]:
+    body = text.strip().lstrip("\ufeff")
+    via = "direct"
+    fenced = _FENCE.match(body)
+    if fenced:
+        body, via = fenced.group(1).strip(), "fenced"
+    if not body:
+        return None, via, "empty", None
+    try:
+        value, end = _DECODER.raw_decode(body)
+    except json.JSONDecodeError as exc:
+        return None, via, _code(re.sub(r"[^a-z0-9]+", "_", exc.msg.lower()).strip("_")), exc.pos
+    if not isinstance(value, dict):
+        return None, via, "not_an_object", None
+    if body[end:].strip():
+        return value, "trailing_data" if via == "direct" else via, "extra_data", end
+    return value, via, "-", None
+
+
+def parse_json_object(response: Any) -> ParsedObject:
+    """Read the structured answer as a JSON object, tolerating only shapes that keep it whole.
+
+    Strict structured output can still come back as fenced JSON, as raw control
+    characters inside strings, or with text after a complete top-level object. Each is
+    accepted only when the reply starts with a complete object; the caller still
+    validates it against the schema. Output parts are counted, never parsed one by one,
+    because a single part can hold an inner object of an incomplete reply.
+    """
+    text = getattr(response, "output_text", None)
+    text = text if isinstance(text, str) else ""
+    value, via, error, position = _decode(text)
+    return ParsedObject(value, via, error, position, len(text), len(_text_parts(response)))
 
 
 def inspect_response(response: Any) -> ResponseOutcome:

@@ -223,6 +223,46 @@ def test_unusable_text_keeps_its_original_failure_code(review_model):
         fa._generate_evolve_review({"sources": []})
 
 
+# 2026-11-20 and 11-26: completed replies were rejected as invalid_model_review, and on
+# 11-26 all three attempts, so the morning review was lost. The text itself is private.
+@pytest.mark.parametrize(("text", "via"), [
+    ('```json\n{"findings": []}\n```', "fenced"),
+    ('{"findings": []}\n\n{"findings": []}', "trailing_data"),
+])
+def test_a_whole_object_in_a_slightly_malformed_reply_is_used_once(review_model, caplog, text, via):
+    review_model.responses.create.side_effect = [answer(text)]
+    with caplog.at_level("INFO", logger="mindMe.harness"):
+        assert fa._generate_evolve_review({"sources": []}) == {"findings": []}
+    assert review_model.responses.create.call_count == 1
+    assert f"daily review answer recovered attempt=1 via={via}" in caplog.text
+
+
+def test_a_raw_control_character_inside_a_string_does_not_discard_the_review(review_model):
+    review_model.responses.create.side_effect = [answer('{"findings": [], "note": "a\tb\nc"}')]
+    assert fa._generate_evolve_review({"sources": []}) == {"findings": [], "note": "a\tb\nc"}
+
+
+def test_a_reply_split_over_parts_is_retried_not_mined_for_an_inner_object(review_model, caplog):
+    reply = answer('{"findings": [{"findings": []}')
+    reply.output[0].content = [
+        SimpleNamespace(type="output_text", text='{"findings": ['),
+        SimpleNamespace(type="output_text", text='{"findings": []}'),
+    ]
+    review_model.responses.create.side_effect = [reply, answer()]
+    with caplog.at_level("INFO", logger="mindMe.harness"):
+        assert fa._generate_evolve_review({"sources": []}) == {"findings": []}
+    assert review_model.responses.create.call_count == 2
+    assert "daily review answer unusable attempt=1" in caplog.text and "parts=2" in caplog.text
+
+
+def test_an_unusable_reply_logs_how_it_broke_but_never_the_text(review_model, caplog):
+    review_model.responses.create.side_effect = [answer('{"findings": "' + PRIVATE)] * 3
+    with caplog.at_level("INFO", logger="mindMe.harness"), pytest.raises(EvolveError):
+        fa._generate_evolve_review({"sources": []})
+    assert "daily review answer unusable attempt=3 via=direct error=unterminated_string_starting_at pos=13" in caplog.text
+    assert PRIVATE not in caplog.text
+
+
 @pytest.mark.parametrize("error", [timeout_error(), server_error()])
 def test_a_connection_failure_is_retried_without_shortening_the_brief(review_model, error):
     review_model.responses.create.side_effect = [error, answer()]

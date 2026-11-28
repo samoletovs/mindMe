@@ -92,7 +92,7 @@ from knowledge_loop import KnowledgeLoop
 from knowledge_plan import (
     KnowledgeError, hydrate_synthesis, knowledge_evidence_packet, knowledge_model_schema,
 )
-from model_response import inspect_response
+from model_response import inspect_response, parse_json_object
 from telegram_format import TelegramHTMLReply
 from telegram_voice import KNOWLEDGE_DETAIL_GUIDANCE, TASK_ASSIST_VOICE, TELEGRAM_VOICE
 from vault_evolve import EvolveError, review_schema
@@ -455,12 +455,12 @@ def _generate_evolve_review(context: dict) -> dict:
         )
         defect = outcome.defect
         if defect is None:
-            try:
-                result = json.loads(response.output_text)
-            except (ValueError, TypeError):
-                result = None
-            if isinstance(result, dict):
-                return result
+            parsed = parse_json_object(response)
+            if parsed.value is not None:
+                if parsed.via != "direct":
+                    log.warning("daily review answer recovered attempt=%d %s", attempt, parsed.describe())
+                return parsed.value
+            log.warning("daily review answer unusable attempt=%d %s", attempt, parsed.describe())
             failure = EvolveError("invalid_model_review")
         else:
             failure = EvolveError(_REVIEW_DEFECT_CODES[defect])
