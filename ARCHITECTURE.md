@@ -305,7 +305,7 @@ review line.
 | Symptom | Search `traces` for | Code |
 |---|---|---|
 | Morning message missing | `morning briefing incomplete`, `action briefing failed` | `morning_briefing_timer`, `_deliver_morning_briefing` |
-| Daily review failed | `daily review model call attempt=`, `daily knowledge review failed` | `_generate_evolve_review`, [evolve_loop.py](harness/evolve_loop.py) |
+| Daily review failed | `daily review model call attempt=`, `daily review answer`, `daily knowledge review failed` | `_generate_evolve_review`, `parse_json_object`, [evolve_loop.py](harness/evolve_loop.py) |
 | A model call retried | `model call failed attempt=` | `_create_response` |
 | Telegram keeps resending an update | `webhook rejected`, `capture forward rejected`, `capture forward failed`, `request failed error=`, `reply failed error=` | the matching `except` in `telegram_webhook` |
 | Reapers not dispatching | `reaper poll complete checked=` | [github_reapers.py](harness/github_reapers.py) |

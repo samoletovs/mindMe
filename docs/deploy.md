@@ -660,6 +660,37 @@ history records "Action group prime-alerts executed" about a second later. The t
 was then deleted and its alert closed. That one notification, to the owner, was the only
 one sent.
 
+## Incident: 2026-11-26 knowledge review lost to unparsed replies
+
+`alert-mindme-scheduled-run-failed` fired at 07:38 UTC for `morning_briefing_timer`. The
+briefing itself was delivered; the run failed because the knowledge review that follows
+it ended in `daily knowledge review failed error=EvolveError reason=invalid_model_review`,
+and the timer deliberately reports that as a failure.
+
+All three review calls logged `status=completed reason=- refused=no` (467, 270 and 216
+output tokens), so this was the case the 2026-11-15 pass left open: the service called the
+answer complete but `json.loads` rejected it. It is not new. Attempt 1 on 11-20 failed the
+same way and its retry succeeded; 11-25 and 11-28 had attempt 1 run to the 2400-token cap.
+Synthetic packets of the same shape (27 calls, including tabs, newlines and markdown in
+quotes) all returned valid JSON, so the trigger is in the real packet, which may not be
+read or logged.
+
+The fix (`parse_json_object` in `harness/model_response.py`) accepts a reply only when a
+complete JSON object parses from it, and now tolerates the shapes that strict output can
+still produce: a fenced block, raw control characters inside strings, and text after a
+complete top-level object. A reply that does not start with a whole object is still
+retried. The object is still validated by
+`complete_review`. Each attempt that needs a tolerance, or still fails, now logs one
+content-free line:
+
+- `daily review answer recovered attempt=N via=<fenced|trailing_data> ...`
+- `daily review answer unusable attempt=N via=... error=<decoder message> pos=P length=L parts=K`
+
+`error` is the JSON decoder's fixed message in snake_case (for example `extra_data`,
+`expecting_value`, `unterminated_string_starting_at`) and `pos` its character offset; no
+reply text is logged. If the alert fires again, query `daily review answer` with the
+*Querying telemetry* recipe: the error and position say what to fix next.
+
 > **Status (2026-06-30): LIVE.** The bot runs on **`func-mindme-ymcptc`** in
 > `foundrylab-rg` / `swedencentral`. Telegram webhook is connected and the
 > Foundry `companion` agent calls back to this app. Do not infer the current
