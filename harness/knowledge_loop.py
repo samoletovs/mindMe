@@ -89,7 +89,7 @@ class KnowledgeLoop:
         if action not in {"explain", "dig", "apply", "topic", "known", "useful"}:
             raise KnowledgeError("unknown_capture_action")
         if decision["intent"] in {"approve", "done", "decline", "change", "snooze"}:
-            self.send("To approve or change work, reply to its proposal card. This message is about the source; no action was taken.")
+            self.send("To approve or change work, reply to its proposal card. This message is about the source. No action was taken.")
             return True
         refs = context["binding"]["sources"]
         request_id = fingerprint([event, message_id, action])[:32]

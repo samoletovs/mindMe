@@ -59,14 +59,24 @@ and explicit approval. This is application behavior, not evidence that the plann
 ### Telegram voice
 
 The reader is busy, technically capable and reading on a phone. English is not
-their first language. Write in plain, calm, direct English: short sentences,
-everyday verbs, no corporate language, AI preamble or repeated empty sections.
+their first language. English replies follow
+[ASD-STE100 Simplified Technical English](https://www.asd-ste100.org/) (Issue 9):
+simple words with one meaning, active voice, simple tenses, no -ing verb forms,
+one topic per sentence (20 words for an instruction, 25 for a description),
+instructions as commands, conditions first, lists for steps and no semicolons.
+Use a calm, direct voice with no corporate language, AI preamble or empty sections.
 Explain necessary terms. Say “saved note”, “file version” and “I could not
 confirm delivery”, not internal workflow terms. Keep uncertainty and approval
-limits; “submitted for review” never means “done”.
+limits; “submitted for review” never means “done”. Russian task-assist replies
+keep the same short, plain style; the STE rules apply to English only.
 
 `harness/telegram_voice.py` is the shared generation guidance for companion
 registration, daily/weekly plans, knowledge answers and vault-evolve reviews.
+`STE_RULES` holds the paraphrased STE rules. The standard and its dictionary
+are ASD copyright, so do not copy dictionary entries into this repository.
+Fixed Telegram copy is checked in `harness/tests/test_telegram_voice.py` for the
+rules a test can measure: no semicolons, no contractions and at most 25 words in
+a sentence.
 It is not a send-time text rewriter. Quotes, commands and inspection IDs stay exact.
 Ordinary replies are short by default. **More details** uses the unchanged
 `cap1|explain|<key>` callback and asks for reasoning, a useful example where

@@ -25,7 +25,7 @@ COMMANDS = [
     {"command": "note", "description": "Save a note"},
     {"command": "idea", "description": "Save an idea to revisit"},
     {"command": "task", "description": "Create a task"},
-    {"command": "tasks", "description": "Today's focus and tasks needing you"},
+    {"command": "tasks", "description": "Today's focus and tasks that need you"},
     {"command": "next", "description": "Suggest what to do now"},
     {"command": "plan", "description": "Plan a task with AI"},
     {"command": "dig", "description": "Request research on a question"},

@@ -238,7 +238,7 @@ def test_first_review_has_baseline_not_invented_deltas_or_completion(context: di
     assert "First review with this format" in text
     assert "Changed since last review" not in text
     assert "New to this review: Try spaced practice" in text
-    assert "No verified outcomes recorded in this window; that does not mean no progress." in text
+    assert "No verified outcomes recorded in this window. That does not mean no progress." in text
     assert "Result verified" not in text
     assert "created this week" not in text
 

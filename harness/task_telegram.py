@@ -191,7 +191,7 @@ class TaskAssistTelegram:
             if not lines:
                 lines = ["No focus, due or needs-you tasks in this permitted window."]
             if overview.get("attention_complete") is not True:
-                lines.append("The inventory is incomplete; this is not proof that nothing is due.")
+                lines.append("The inventory is incomplete. This is not proof that nothing is due.")
             self.send("\n\n".join(lines), None)
         elif command and command[1].lower() == "next":
             self._render(self.assist.step({
@@ -332,7 +332,7 @@ class TaskTelegram:
                 if self._claim(event, [message_id, task_key, text], today):
                     self.send(
                         "This capture is still awaiting canonical publication, or its file version changed. "
-                        "No refinement was saved. Open Tasks or the capture's Save status link; do not submit it again.",
+                        "No refinement was saved. Open Tasks or the capture's Save status link. Do not submit it again.",
                         None,
                     )
                     self._sent(event)
@@ -366,7 +366,7 @@ class TaskTelegram:
                 return True
             question_id = self.send(
                 "<b>Clarify one thing</b>\n\n" + escape(draft["question"])
-                + "\n\nReply to this message. This is a draft; the saved task is unchanged.",
+                + "\n\nReply to this message. This is a draft. The saved task is unchanged.",
                 None,
             )
             self.service.store.update(
@@ -381,7 +381,7 @@ class TaskTelegram:
                 if draft["unresolved"]:
                     self.send(
                         "Three answers is the limit for this file version. The unresolved task stays in Clarify. "
-                        "Review these exact changes; nothing has been saved yet.", None,
+                        "Review these exact changes. Nothing has been saved yet.", None,
                     )
                 self.service.telegram_card(proposal["id"], self.send)
             else:

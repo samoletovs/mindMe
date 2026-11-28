@@ -15,11 +15,51 @@ import pytest
 import function_app as fa
 from briefing_loop import BriefingLoop
 from knowledge_plan import render_synthesis
-from telegram_voice import KNOWLEDGE_DETAIL_GUIDANCE, TELEGRAM_VOICE
+from telegram_voice import KNOWLEDGE_DETAIL_GUIDANCE, TASK_ASSIST_VOICE, TELEGRAM_VOICE
 from test_briefing_webhook import request
 from test_knowledge_loop import SOURCE, model_synthesis, synthesis
 from test_vault_evolve import context, generated
 from vault_evolve import complete_review, evidence_packet, telegram_parts
+
+
+_CONTRACTION = re.compile(r"\b\w+(?:n['’]t|['’](?:re|ll|ve|m|d))\b", re.IGNORECASE)
+
+
+def _ste_violations(text: str) -> list[str]:
+    """Return the ASD-STE100 rules that fixed copy breaks and that a test can check."""
+    problems = []
+    if ";" in text:
+        problems.append("semicolon")
+    if match := _CONTRACTION.search(text):
+        problems.append(f"contraction {match.group(0)!r}")
+    for sentence in re.split(r"(?<=[.!?])\s+|\n+", text):
+        words = [word for word in sentence.split() if not word.startswith(("/", "http"))]
+        if len(words) > 25:
+            problems.append(f"{len(words)}-word sentence {sentence[:40]!r}")
+    return problems
+
+
+def test_shared_voice_states_the_ste100_rules() -> None:
+    for rule in (
+        "ASD-STE100 Simplified Technical English",
+        "active voice",
+        "simple present, simple past or simple future",
+        "-ing form",
+        "20 words or fewer for an instruction",
+        "25 words or fewer for a description",
+        "one topic in each sentence",
+        "as a command",
+        "Do not use semicolons",
+        "Do not change quotations",
+    ):
+        assert rule in TELEGRAM_VOICE
+    assert TASK_ASSIST_VOICE.startswith(TELEGRAM_VOICE)
+    assert "STE rules apply to English only" in TASK_ASSIST_VOICE
+
+
+@pytest.mark.parametrize("text", ["Wait; it's done.", "You're set.", "word " * 26 + "end."])
+def test_ste_check_names_each_violation(text: str) -> None:
+    assert _ste_violations(text)
 
 
 @pytest.fixture
@@ -148,7 +188,7 @@ def test_review_copy_preserves_the_three_evidence_statuses_and_feedback_buttons(
     raw["findings"][0]["basis"] = basis
     review = complete_review(raw, packet)
     parts = telegram_parts(review, {"status": "submitted", "pr_url": "https://github.com/example/vault/pull/1"}, packet)
-    assert "not yet added to mindVault" in parts[0]["text"]
+    assert "Not yet added to mindVault" in parts[0]["text"]
     assert label in parts[1]["text"]
     assert "Feedback does not approve work" in parts[1]["text"]
     assert review["proposals"][0]["next_step"] in parts[1]["text"]
@@ -171,6 +211,7 @@ def test_fixed_copy_avoids_internal_jargon_and_keeps_unknown_action_results() ->
     ]
     for text in samples:
         assert text
+        assert not _ste_violations(text), text
         assert not re.search(
             r"\b(?:canonical|nonce|grounded|leverage|delve|idempotently)\b|source revision|unconfirmed receipts|key takeaways",
             text, re.IGNORECASE,
@@ -203,6 +244,25 @@ def test_help_keeps_knowledge_actions_feedback_and_inspection_commands(monkeypat
     assert "proposals for approval" in text
     assert "feedback, not approval" in text
     assert len(text) < 2000
+    assert not _ste_violations(text), _ste_violations(text)
+
+
+@pytest.mark.parametrize("command", ["/start", "/help"])
+@pytest.mark.parametrize("briefing", ["true", "false"])
+def test_fixed_command_replies_follow_ste(monkeypatch: pytest.MonkeyPatch, command: str, briefing: str) -> None:
+    monkeypatch.setenv("TELEGRAM_ALLOWED_CHAT_ID", "7")
+    monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "synthetic")
+    monkeypatch.setenv("MINDME_ACTION_BRIEFING_ENABLED", briefing)
+    monkeypatch.setattr(fa, "_verify_telegram_secret", lambda _: True)
+    monkeypatch.setattr(fa, "_knowledge_reply", lambda *_: False)
+    monkeypatch.setattr(fa, "_evolve_reply", lambda *_: None)
+    sent = Mock()
+    monkeypatch.setattr(fa, "_telegram_send", sent)
+
+    fa.telegram_webhook(request({"message": {"chat": {"id": 7}, "text": command}}))
+
+    text = sent.call_args.args[1]
+    assert not _ste_violations(text), _ste_violations(text)
 
 
 @pytest.mark.parametrize("message", [

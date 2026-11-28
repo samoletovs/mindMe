@@ -408,7 +408,7 @@ class BriefingLoop:
                     record_transition(item, "corrected", today)
 
             self.store.update(remember)
-            return "Correction saved for future briefings. Existing action records are kept; no source plan was edited."
+            return "Correction saved for future briefings. Existing action records are kept. No source plan was edited."
         if proposal.get("status") in {"executing", "submitted", "completed", "uncertain"}:
             return self._receipt_text(proposal)
         if intent in {"approve", "done", "change"} or task_snooze:
@@ -421,13 +421,13 @@ class BriefingLoop:
                 revision_reader = self.capture_revision
             if revision_reader(proposal["source_path"]) != proposal["source_revision"]:
                 self.store.update(lambda current: current["proposals"][proposal_id].update(status="invalidated"))
-                return "The source changed or was removed. The old approval cannot be used; request a fresh proposal."
+                return "The source changed or was removed. The old approval cannot be used. Request a fresh proposal."
             for path, revision in proposal.get("knowledge_sources", {}).items():
                 if path == proposal["source_path"] and revision == proposal["source_revision"]:
                     continue
                 if self.knowledge_revision(path) != revision:
                     self.store.update(lambda current: current["proposals"][proposal_id].update(status="invalidated"))
-                    return "A source changed or can no longer be used. Request a fresh proposal; no action was started."
+                    return "A source changed or can no longer be used. Request a fresh proposal. No action was started."
             if proposal.get("knowledge_sources") and proposal["kind"] == "research":
                 from knowledge_plan import public_knowledge_question
 
@@ -468,7 +468,7 @@ class BriefingLoop:
                 return True
 
             if not self.store.update(save_revision):
-                return "That revision is already recorded. Use its existing proposal message; no new action was started."
+                return "That revision is already recorded. Use its existing proposal message. No new action was started."
             message_id = self.send_html(text, keyboard)
 
             def bind_revision(current: dict[str, Any]) -> None:
@@ -476,7 +476,7 @@ class BriefingLoop:
                 current["messages"][str(message_id)] = revised["id"]
 
             self.store.update(bind_revision)
-            return "Revised proposal saved. The task or plan has not changed; approve the revision to proceed."
+            return "Revised proposal saved. The task or plan has not changed. Approve the revision to proceed."
         if intent == "done" and proposal["kind"] not in {"review_task", "update_task"}:
             return "This proposal does not identify an existing task to complete. No task was changed."
         if intent == "decline" or (intent == "snooze" and not task_snooze):
@@ -500,7 +500,7 @@ class BriefingLoop:
             if intent == "decline":
                 return "Declined and saved. This unchanged proposal will not be repeated."
         if intent not in {"approve", "done"} and not task_snooze:
-            return "No action was taken; please clarify the decision."
+            return "No action was taken. Please clarify the decision."
 
         def claim(current: dict[str, Any]) -> dict[str, Any] | None:
             item = current["proposals"][proposal_id]
@@ -564,12 +564,12 @@ class BriefingLoop:
             result = proposal.get("result")
             if confirmed_scan(result):
                 return (
-                    "The closure check has a saved checkpoint. The task is still open; nothing was submitted or closed. "
+                    "The closure check has a saved checkpoint. The task is still open. Nothing was submitted or closed. "
                     "Open Tasks to explicitly continue one bounded check."
                 )
             return (
                 "The closure check is not confirmed. The task is not confirmed closed. "
-                "Open Tasks to check the saved progress of this same request; do not create a replacement."
+                "Open Tasks to check the saved progress of this same request. Do not create a replacement."
             )
         if proposal.get("task_workspace") and status == "completed":
             if proposal.get("kind") == "prepare_task":
@@ -580,18 +580,18 @@ class BriefingLoop:
             conflict = publication if publication.get("status") == "conflict" else (proposal.get("result") or {})
             if conflict.get("status") == "conflict":
                 if conflict.get("error") in {"source_changed", "task_closure_source_changed"}:
-                    return "The source changed; this closure requires a fresh proposal and approval."
+                    return "The source changed. This closure requires a fresh proposal and approval."
                 return (
-                    "The closure was blocked. Open Tasks to inspect the saved conflict; no completed closure is confirmed. "
+                    "The closure was blocked. Open Tasks to inspect the saved conflict. No completed closure is confirmed. "
                     "Any new attempt needs a fresh proposal and approval."
                 )
         label = {
-            "accepted": "Next action selected and saved. The task remains open; reply done only when completed.",
+            "accepted": "Next action selected and saved. The task remains open. Reply done only when completed.",
             "submitted": "Approved work submitted for review. Completion is not yet confirmed.",
             "completed": "Done. I checked the saved result.",
             "executing": "The approved action is in progress. A repeated reply will not start another.",
             "uncertain": "I could not confirm the result. No duplicate action will be started.",
-            "invalidated": "The source changed; this action requires a fresh proposal.",
+            "invalidated": "The source changed. This action requires a fresh proposal.",
             "failed": "The approved action failed. It is not confirmed as complete.",
             "snoozed": f"Review postponed until {proposal.get('review_on')}. The deadline is unchanged.",
         }.get(status, f"Proposal status: {status}.")

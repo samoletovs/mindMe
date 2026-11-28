@@ -32,8 +32,9 @@ account. An unset pair still disables local transcription: do not enable it as
 a side effect of a model migration. JSON response format and a 60-second request
 timeout preserve the transcript contract. Never use real personal audio in tests.
 
-Telegram copy uses the shared `harness/telegram_voice.py` guidance. Keep a plain,
-calm, direct voice for a busy non-native English reader on a phone. Ordinary
+Telegram copy uses the shared `harness/telegram_voice.py` guidance. English
+replies follow ASD-STE100 Simplified Technical English (`STE_RULES`), for a busy
+non-native English reader on a phone. Ordinary
 answers are short; explicit More details, comparisons and inspection may be long.
 Improve prompts and fixed copy at their source, never rewrite outgoing text or
 trim evidence at the send boundary. Preserve exact quotes, status, uncertainty

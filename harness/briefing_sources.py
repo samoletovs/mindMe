@@ -610,7 +610,7 @@ def load_sources(
     result["inventory_paths"] = sorted(inventory)
     previous = previous or {}
     if result["initial_baseline"]:
-        result["warnings"].append("Initial source baseline; these records are not changes since yesterday.")
+        result["warnings"].append("Initial source baseline. These records are not changes since yesterday.")
     candidates = {
         path: entry for path, entry in inventory.items()
         if (

@@ -530,7 +530,7 @@ def test_chat_reply_has_one_bounded_model_attempt_and_a_fallback(clock, monkeypa
     assert response.status_code == 200
     # One attempt, capped well inside the HTTP front end's limit, instead of three 600 s attempts.
     assert calls == [{"connect": 1, "write": 1, "pool": 1, "read": 45}]
-    assert sent == ["I could not answer just now. Please try again later."]
+    assert sent == ["I could not answer now. Try again later."]
     assert budget.remaining_seconds() is None
 
 

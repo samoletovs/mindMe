@@ -186,7 +186,7 @@ def test_telegram_keeps_evidence_labels_next_steps_and_truthful_publication_stat
     packet = evidence_packet(context(), [])
     review = complete_review(generated(), packet)
     parts = telegram_parts(review, {"status": "submitted", "pr_url": "https://github.com/example/mindVault/pull/2"}, packet)
-    assert "not yet added to mindVault" in parts[0]["text"]
+    assert "Not yet added to mindVault" in parts[0]["text"]
     assert "from the source" in parts[1]["text"]
     assert review["proposals"][0]["next_step"] in parts[1]["text"]
     assert all(len(part["text"]) <= 4000 for part in parts)

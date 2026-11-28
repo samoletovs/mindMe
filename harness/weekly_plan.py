@@ -102,7 +102,7 @@ def _snapshot_notice(context: dict[str, Any]) -> str:
     freshness = (context.get("extras") or {}).get("freshness") or {}
     status = freshness.get("status", "unknown")
     if status == "not_requested":
-        return "The private snapshot is not selected; no details from it are used here."
+        return "The private snapshot is not selected. No details from it are used here."
     mirror = {
         "current": "Your personal snapshot is current",
         "stale": "Your personal snapshot is out of date",
@@ -128,9 +128,9 @@ def _source_notice(context: dict[str, Any]) -> str:
     lines.append(
         "Current connected notes were read for this review."
         if complete else
-        "Connected notes are reachable, but this check is incomplete; unread notes may contain changes."
+        "Connected notes are reachable, but this check is incomplete. Unread notes may contain changes."
         if available else
-        "Some connected notes are missing or could not be read; this is not a full account."
+        "Some connected notes are missing or could not be read. This is not a full account."
     )
     omitted = False
     # Never cut a warning mid-sentence and silently lose its qualification.
@@ -140,8 +140,8 @@ def _source_notice(context: dict[str, Any]) -> str:
                 "due tasks are still listed independently.",
                 "this is not a complete task inventory.",
             ).replace(
-                "Initial source baseline; these records are not changes since yesterday.",
-                "First review with this format; these notes are not new progress.",
+                "Initial source baseline. These records are not changes since yesterday.",
+                "First review with this format. These notes are not new progress.",
             ).replace("source records", "notes").replace("the model evidence packet", "this review")
         if isinstance(warning, str) and _units(_escape(warning)) <= 160:
             lines.append(_escape(warning))
@@ -149,7 +149,7 @@ def _source_notice(context: dict[str, Any]) -> str:
             omitted = True
     if len(warnings) > 2 or omitted:
         lines.append(
-            "More source limits: /review sources. This review is incomplete; check before deciding."
+            "More source limits: /review sources. This review is incomplete. Check before deciding."
         )
     else:
         lines.append("Source checks and private-link help: /review sources.")
@@ -191,7 +191,7 @@ def render_weekly_sources(context: dict[str, Any], previous: dict[str, Any]) -> 
             "The source read completed."
             if context.get("complete") is True else
             "<b>Partial coverage</b> is not proof of a broken connection.\n"
-            "Unread files may contain changes; permission and relevance are not yet checked."
+            "Unread files may contain changes. Permission and relevance are not yet checked."
         )
     else:
         notes.append("<b>Unavailable.</b> Check the configured GitHub access.")
@@ -210,7 +210,7 @@ def render_weekly_sources(context: dict[str, Any], previous: dict[str, Any]) -> 
     if previous:
         comparison.append(
             f"Last weekly review sent: <b>{_escape(previous['date'])}</b>\n"
-            "Later reviews compare against it; daily briefings do not replace it."
+            "Later reviews compare against it. Daily briefings do not replace it."
         )
     else:
         comparison.append("No weekly review has been sent yet. The first one starts the comparison.")
@@ -298,15 +298,15 @@ def _due_items(context: dict[str, Any], today: date, budget: int) -> str:
     if not due and not invalid_dates:
         return ""
     heading = "<b>Tasks with dates to check</b>"
-    unavailable = "Other date-relevant tasks are not shown; a complete task-source link is unavailable here."
+    unavailable = "Other date-relevant tasks are not shown. A complete task-source link is unavailable here."
     index = _task_source_index([item for item, _ in due])
     remainder = f"More due items are in the task sources: {index}." if index else unavailable
-    date_notice = "Some task dates could not be read; this due-task view is incomplete."
+    date_notice = "Some task dates could not be read. This due-task view is incomplete."
     lines = [heading]
     if invalid_dates:
         lines.append(date_notice)
     if _units("\n".join(lines)) + _units(remainder) + 1 > budget:
-        remainder = "Some date-relevant tasks do not fit here; this is not a complete task list."
+        remainder = "Some date-relevant tasks do not fit here. This is not a complete task list."
     shortened = False
     shown = 0
     for task, timing in due[:3]:
@@ -320,12 +320,12 @@ def _due_items(context: dict[str, Any], today: date, budget: int) -> str:
     if shown < len(due):
         lines.append(remainder)
     elif shortened:
-        notice = "Task titles are abbreviated; consult connected sources for full detail."
+        notice = "Task titles are abbreviated. Consult connected sources for full detail."
         if _units("\n".join([*lines, notice])) <= budget:
             lines.append(notice)
     text = "\n".join(lines)
     if _units(text) > budget:
-        return "Date-relevant tasks could not fit here; the review is not a complete task list."
+        return "Date-relevant tasks could not fit here. The review is not a complete task list."
     return text
 
 
@@ -367,10 +367,10 @@ def render_weekly(
     observed.sort(key=lambda item: item["date"], reverse=True)
     changes = ["<b>What changed</b>"]
     if not has_baseline:
-        changes.append("First review with this format; there is no earlier review to compare.")
+        changes.append("First review with this format. There is no earlier review to compare.")
     if not any(item.get("status") == "completed" for item in observed):
         changes.append(
-            "No verified outcomes recorded in this window; that does not mean no progress."
+            "No verified outcomes recorded in this window. That does not mean no progress."
         )
     shortened = False
     if observed:

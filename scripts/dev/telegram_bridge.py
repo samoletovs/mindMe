@@ -174,7 +174,7 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         reply = await asyncio.to_thread(agent.ask, text)
     except Exception:
         log.exception("agent error chat=%s in_len=%d", chat_id, in_len)
-        await msg.reply_text("I could not answer just now. Please try again later.")
+        await msg.reply_text("I could not answer now. Try again later.")
         return
 
     duration = time.monotonic() - started

@@ -70,7 +70,7 @@ class WeeklyReview:
         if (previous.get("date"), previous.get("completed_order"), previous.get("snapshot")) != checkpoint:
             raise LoopError("weekly_checkpoint_changed")
         context["warnings"] = [
-            "This is the first weekly comparison; older records are not new progress."
+            "This is the first weekly comparison. Older records are not new progress."
             if warning.startswith("Initial source baseline;") else warning
             for warning in context["warnings"]
         ]
