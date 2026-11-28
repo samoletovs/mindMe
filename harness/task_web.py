@@ -66,24 +66,24 @@ ERROR_TEXT = {
     "task_source_not_canonical": "The task is not yet available on the canonical branch.",
     "task_definition_incomplete": "Resolve the definition and waiting gaps before selecting this stage.",
     "task_not_selected": "Select a fully defined, unblocked task as Ready before preparing work.",
-    "task_preparation_already_attempted": "This preparation was already attempted. Review its saved receipt; another attempt requires a new exact approval.",
+    "task_preparation_already_attempted": "This preparation was already attempted. Review its saved receipt. Another attempt requires a new exact approval.",
     "task_review_capacity": "Review the existing preparation results before starting more optional work.",
     "task_budget_exhausted": "The configured preparation limit has been reached. No new work was started.",
     "task_clarification_limit": "Three answers is the limit for this file version. Keep unresolved work in Clarify.",
-    "task_clarification_stale": "That question has changed. Reload clarification and answer the question now shown; no answer was applied.",
+    "task_clarification_stale": "That question has changed. Reload clarification and answer the question now shown. No answer was applied.",
     "task_request_conflict": "This request ID already describes a different action. Reload the saved receipt.",
     "task_capture_scope_invalid": "Add task only saves a new rough task in Clarify. Use the existing review flow for other changes.",
-    "task_capture_unconfirmed": "Saving this task is not confirmed. Recover the same request or inspect Activity; do not add it again.",
+    "task_capture_unconfirmed": "Saving this task is not confirmed. Recover the same request or inspect Activity. Do not add it again.",
     "task_closure_requires_verification": "Check the done condition and record the actual result and evidence first.",
     "task_closure_date_invalid": "The verification date cannot be after the owner's current calendar date.",
     "task_closure_checkpoint_changed": "That closure checkpoint has changed. Refresh its saved receipt before continuing.",
     "task_closure_continuation_invalid": "This closure continuation is not valid. Use the current saved checkpoint.",
-    "task_closure_not_authorized": "This request cannot continue a closure. Inspect its existing receipt; no new action was started.",
-    "task_closure_continuation_unavailable": "Closure continuation is unavailable. The existing request is retained; do not submit a replacement.",
+    "task_closure_not_authorized": "This request cannot continue a closure. Inspect its existing receipt. No new action was started.",
+    "task_closure_continuation_unavailable": "Closure continuation is unavailable. The existing request is retained. Do not submit a replacement.",
     "task_timezone_not_configured": "Configure the owner's IANA time zone before using Tasks. No calendar date was assumed.",
     "task_timezone_invalid": "The configured task time zone is invalid or unavailable. Use a valid IANA time zone.",
     "task_clock_invalid": "The task calendar is unavailable. No calendar date was assumed.",
-    "task_result_acknowledgment_required": "This result is unavailable. Explicitly acknowledge its content-free notice to clear the review queue; no private content or task outcome is verified.",
+    "task_result_acknowledgment_required": "This result is unavailable. Explicitly acknowledge its content-free notice to clear the review queue. No private content or task outcome is verified.",
     "task_result_available": "This result is available. Review its current output instead of acknowledging an unavailable-result notice.",
     "dashboard_source_changed": "The source or its evidence changed. Refresh the inbox before reading or acting.",
     "dashboard_source_unavailable": "That source is unavailable. No content or action is confirmed.",
@@ -237,12 +237,12 @@ class TaskWeb:
                 else 422
             )
             return response({"error": code if code in ERROR_TEXT else "task_request_rejected",
-                             "message": ERROR_TEXT.get(code, "This action was not accepted. Check its fields and scope; no success is claimed.")}, status)
+                             "message": ERROR_TEXT.get(code, "This action was not accepted. Check its fields and scope. No success is claimed.")}, status)
         except (StateError, SourceError, ActionError, LoopError, AzureError, OpenAIError, httpx.HTTPError, BudgetExceeded) as error:
             log.warning("task web unavailable error=%s", type(error).__name__)
             return response({
                 "error": "task_service_unavailable",
-                "message": "The task service could not confirm this request. Reload its existing receipt; do not submit a replacement.",
+                "message": "The task service could not confirm this request. Reload its existing receipt. Do not submit a replacement.",
             }, 503)
 
     def _handle(self, req: func.HttpRequest, path: str) -> func.HttpResponse:

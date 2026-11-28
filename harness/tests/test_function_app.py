@@ -111,7 +111,7 @@ def test_first_interaction_sends_onboarding_tutorial(monkeypatch):
     assert resp.status_code == 200
     assert sent == [
         *fa._ONBOARDING_TUTORIAL,
-        "You're all set. Send a note, task, idea, or message whenever you like.",
+        "mindMe is ready. Send a note, task, idea or message at any time.",
     ]
 
 

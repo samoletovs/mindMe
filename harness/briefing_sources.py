@@ -18,6 +18,7 @@ import httpx
 from execution_budget import bounded_timeout, checkpoint
 
 GITHUB_API = "https://api.github.com"
+INITIAL_BASELINE_WARNING = "Initial source baseline. These records are not changes since yesterday."
 MAX_CONTENT_FETCHES = 16
 MAX_SOURCE_CHARS = 1500
 MAX_TOTAL_CHARS = 16000
@@ -610,7 +611,7 @@ def load_sources(
     result["inventory_paths"] = sorted(inventory)
     previous = previous or {}
     if result["initial_baseline"]:
-        result["warnings"].append("Initial source baseline; these records are not changes since yesterday.")
+        result["warnings"].append(INITIAL_BASELINE_WARNING)
     candidates = {
         path: entry for path, entry in inventory.items()
         if (

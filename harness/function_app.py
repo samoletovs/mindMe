@@ -628,7 +628,7 @@ def _action_briefing_extras(sections: list[str]) -> dict:
                 f"Yesterday's journal: {journal['open_loops_count']} unfinished checkboxes recorded."
             )
         else:
-            result["signals"].append("No journal entry was available for yesterday; this does not establish inactivity.")
+            result["signals"].append("No journal entry was available for yesterday. This does not establish inactivity.")
     if "areas" in sections:
         result["signals"].append(f"Life areas flagged for review: {len(_stale_areas_state(date.today()))}.")
     return result
@@ -2472,7 +2472,7 @@ def _compose_review_nudge(state: dict) -> str:
     if warning:
         bits.append(warning)
     body = " · ".join(bits) if bits else "No items need attention in the records I checked."
-    return f"{head}\n{body}\nReply /review when you're ready."
+    return f"{head}\n{body}\nReply /review when you are ready."
 
 
 def _is_tiered_briefing(data: dict) -> bool:
@@ -2929,7 +2929,7 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
             _capture_feedback(chat_id, f"\U0001f3a4 {transcript}")
         else:
             if review_reply:
-                _telegram_send(chat_id, "I could not transcribe this review reply. Please retry or reply with text; it was not saved as a separate capture.")
+                _telegram_send(chat_id, "I could not transcribe this review reply. Please retry or reply with text. It was not saved as a separate capture.")
                 return func.HttpResponse("review transcription unavailable", status_code=503)
             # Transcription unavailable or failed — forward raw update as before.
             if not _forward_to_memex(update):
@@ -2988,7 +2988,7 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
                         elif not argument:
                             result = loop.show(date.today())
                         else:
-                            result = "Use /evolve to see the review, /evolve now to run it, or /evolve feedback to see saved feedback. Delete feedback with /evolve forget YYYY-MM-DD. Use /evolve retry only if a message is missing; it may send the last message again."
+                            result = "Use /evolve to see the review, /evolve now to run it, or /evolve feedback to see saved feedback. Delete feedback with /evolve forget YYYY-MM-DD. Use /evolve retry only if a message is missing. It may send the last message again."
                 except (BudgetExceeded, EvolveError, StateError, SourceError, PlanError, ActionError, AzureError, OpenAIError, httpx.HTTPError, TelegramDeliveryError) as exc:
                     log.error("daily knowledge review unavailable error=%s reason=%s", type(exc).__name__, _failure_code(exc))
                     try:
@@ -3077,7 +3077,7 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
         if user_text == "/ping":
             reply = "pong"
         elif user_text == "/start":
-            reply = "You're all set. Send a note, task, idea, or message whenever you like."
+            reply = "mindMe is ready. Send a note, task, idea or message at any time."
         elif user_text == "/status":
             reply = _status_line()
         elif user_text == "/review":
@@ -3090,7 +3090,7 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
             reply = (
                 "Save something\n"
                 "/note <text> · /idea <text> · /task <text> · /diary <text>\n"
-                "Links and voice notes are saved automatically. Say “diary” first for a journal entry. "
+                "mindMe saves links and voice notes automatically. For a journal entry, write “diary” first. "
                 "save: and n: also work.\n\n"
                 "Read and plan\n"
                 "/summary — today · /status — vault status · /review — weekly review\n"
@@ -3100,11 +3100,11 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
                 "More details explains the source. Dig and Apply prepare proposals for approval. "
                 "Useful and Already know save feedback, not approval.\n"
                 "/knowledge — saved context and feedback · /topics [query] — compare saved sources\n\n"
-                "Send anything else to chat. /ping checks the bot; /help shows this list."
+                "Send anything else to chat. /ping checks the bot. /help shows this list."
                 + (
                     "\n\nApproval and saved context\n"
                     "/briefing now · /briefing details · /proposals · /memory\n"
-                    "/review sources checks which notes the review can use; it starts no work.\n"
+                    "/review sources checks which notes the review can use. It does not start work.\n"
                     "Reply to a proposal to approve, decline, correct or snooze it. "
                     "Use /memory forget <id>, /knowledge forget <id> or /topics forget <id> to delete saved context."
                     if _action_briefing_enabled() else ""
@@ -3117,7 +3117,7 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
                 reply = _ask_companion(user_text, stages=1)
     except Exception as exc:
         log.error("agent error chat=%s error=%s", chat_id, type(exc).__name__)
-        _telegram_send(chat_id, "I could not answer just now. Please try again later.")
+        _telegram_send(chat_id, "I could not answer now. Try again later.")
         return func.HttpResponse("ok", status_code=200)
 
     _telegram_send(chat_id, reply)

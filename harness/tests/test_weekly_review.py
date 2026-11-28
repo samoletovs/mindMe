@@ -12,6 +12,7 @@ from briefing_loop import BriefingLoop, LoopError
 from briefing_plan import PlanError
 from briefing_state import _encode, empty_state, prune_state, record_transition, trim_deliveries
 from test_briefing_webhook import request
+from briefing_sources import INITIAL_BASELINE_WARNING
 from weekly_review import WeeklyReview, latest_weekly, weekly_activity
 
 TODAY = date(2026, 9, 21)
@@ -146,6 +147,22 @@ def test_source_check_does_not_create_a_first_baseline(system):
     assert "No weekly review has been sent yet" in "\n".join(review.source_status(TODAY, ["knowledge"]))
     assert store.read() == before
     assert not sent and not generated and not executions
+
+
+def test_first_weekly_run_replaces_the_daily_baseline_warning(system):
+    review, loop, _, _, _, sent, generated, _, _ = system
+    read = loop.sources
+    loop.sources = lambda previous, sections: {**read(previous, sections), "warnings": [INITIAL_BASELINE_WARNING]}
+
+    status = "\n".join(review.source_status(TODAY, ["knowledge"]))
+    assert "There is no earlier weekly review to compare" in status
+    assert "since yesterday" not in status
+
+    assert review.run(TODAY, ["knowledge"])
+    assert generated[0]["warnings"] == [
+        "This is the first weekly comparison. Older records are not new progress.",
+    ]
+    assert "since yesterday" not in sent[0][0]
 
 
 def test_unrenderable_action_rejects_the_batch_before_sending_the_summary(system):

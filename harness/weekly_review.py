@@ -9,6 +9,7 @@ from uuid import uuid4
 
 from briefing_loop import BriefingLoop, LoopError
 from briefing_plan import fingerprint, model_input, proposal_allowed
+from briefing_sources import INITIAL_BASELINE_WARNING
 from briefing_state import is_expired, record_transition, trim_deliveries
 from weekly_plan import render_weekly, render_weekly_proposal, render_weekly_sources, validate_weekly_plan
 
@@ -56,7 +57,7 @@ class WeeklyReview:
         )
         context["warnings"] = [
             "There is no earlier weekly review to compare. Existing notes are not new progress."
-            if warning.startswith("Initial source baseline;") else warning
+            if warning == INITIAL_BASELINE_WARNING else warning
             for warning in model_input(context, [])["warnings"]
         ]
         return render_weekly_sources(context, previous)
@@ -70,8 +71,8 @@ class WeeklyReview:
         if (previous.get("date"), previous.get("completed_order"), previous.get("snapshot")) != checkpoint:
             raise LoopError("weekly_checkpoint_changed")
         context["warnings"] = [
-            "This is the first weekly comparison; older records are not new progress."
-            if warning.startswith("Initial source baseline;") else warning
+            "This is the first weekly comparison. Older records are not new progress."
+            if warning == INITIAL_BASELINE_WARNING else warning
             for warning in context["warnings"]
         ]
         snapshot = fingerprint([

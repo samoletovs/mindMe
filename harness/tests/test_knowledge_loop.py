@@ -357,7 +357,7 @@ def test_approval_words_on_capture_never_execute(system):
     handle(system, "approve")
     assert not system.executed and not system.packets and not system.store.state["proposals"]
     assert "reply to its proposal card" in system.sent[0][0]
-    assert "no action was taken" in system.sent[0][0]
+    assert "No action was taken" in system.sent[0][0]
 
 
 def test_revising_a_research_card_cannot_bypass_private_question_guard(system):

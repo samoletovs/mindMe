@@ -235,7 +235,7 @@ def telegram_parts(review: dict[str, Any], receipt: dict[str, Any], packet: dict
     status = receipt.get("status")
     location = (
         f"Review draft: {receipt['pr_url']}\n"
-        + ("Merged into mindVault." if status == "merged" else "Submitted for review; not yet added to mindVault.")
+        + ("Merged into mindVault." if status == "merged" else "Submitted for review. Not yet added to mindVault.")
         if status in {"submitted", "merged"} and receipt.get("pr_url")
         else "Review is canonical in mindVault. Its proposals are not approved."
         if status == "merged"

@@ -424,7 +424,7 @@ def render_briefing(
         status = f"{age} days old" if type(age) is int and age >= 0 else "unavailable or undated"
         notices.append(f"Personal snapshot {status}; its counts and journal are not used.")
     if context.get("warnings"):
-        notices.append("Some source detail is missing or abbreviated; this is a partial view.")
+        notices.append("Some source detail is missing or abbreviated. This is a partial view.")
     if notices:
         footer = "<i>" + "\n".join(notices) + "</i>\n" + footer
     task = plan.get("focus_task")
@@ -447,7 +447,7 @@ def render_briefing(
             focus, url = plan["focus"], ""
         body = inline_text(focus)
         if units(body) > 750 or word_count(body) > 60:
-            body = "Read the source before choosing a focus; the full recommendation does not fit here."
+            body = "Read the source before choosing a focus. The full recommendation does not fit here."
         source = github_link(url, "Read source")
         lines.append(f"<b>One focus</b>\n{body}" + (f"\n{source}" if source else ""))
 
@@ -467,7 +467,7 @@ def render_briefing(
         ):
             raise PlanError("morning_summary_too_long")
     if plan.get("proposal"):
-        add("<b>I can help</b>\nOne suggestion follows. Its button names the action; nothing starts until you approve.")
+        add("<b>I can help</b>\nOne suggestion follows. Its button names the action. Nothing starts until you approve.")
     else:
         add("No new approval requested. Existing decisions: /proposals")
     due = [item for item in due_tasks(context, today) if item.get("path") != plan.get("focus_path")]
@@ -513,7 +513,7 @@ def render_briefing_details(context: dict[str, Any], today: date) -> str:
     ]
     tasks = due_tasks(context, today)
     if not tasks:
-        lines.append("No tasks with dates to check in the available records. Some sources may be missing; see below.")
+        lines.append("No tasks with dates to check in the available records. Some sources may be missing. See below.")
     for task in tasks:
         lines.extend([
             "", task["title"], task_timing(task, today),

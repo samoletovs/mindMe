@@ -1256,7 +1256,7 @@ class TaskAssist:
         except Exception:
             card.update(
                 status="uncertain",
-                summary="Publication outcome is unknown; do not retry.",
+                summary="Publication outcome is unknown. Do not retry.",
                 body="The existing receipt must be reconciled. Do not repeat or approve this action.",
             )
             return card
@@ -1281,7 +1281,7 @@ class TaskAssist:
                     card.update(type="applied", kind="applied", saved=False, undo_available=False)
                 card["summary"] = "Submitted, not saved yet."
             elif publication_status in {"unknown", "in_progress"} or status in {"uncertain", "unknown", "executing"}:
-                card["summary"] = "Publication outcome is unknown; do not retry."
+                card["summary"] = "Publication outcome is unknown. Do not retry."
             elif publication_status == "merged":
                 card.update(
                     title="Canonical source not confirmed",
@@ -1291,7 +1291,7 @@ class TaskAssist:
             else:
                 card.update(
                     title="Task update not confirmed",
-                    body="The existing receipt records this outcome; review it before taking another action.",
+                    body="The existing receipt records this outcome. Review it before taking another action.",
                 )
             return card
         if kind == "capture_task":
@@ -1722,7 +1722,7 @@ class TaskAssist:
             "summary": (
                 "Canonical task update confirmed." if merged_current
                 else "Submitted, not saved yet." if publication_status == "submitted"
-                else "Publication outcome is unknown; do not retry."
+                else "Publication outcome is unknown. Do not retry."
                 if status in {"uncertain", "unknown", "executing", "in_progress"}
                 else "The existing receipt has not confirmed a current canonical task."
             ),
@@ -1868,7 +1868,7 @@ class TaskAssist:
                 "reply": "This task change cannot be undone automatically.",
                 "language": "en", "cards": [{
                     "kind": "draft", "type": "draft", "title": "Undo unavailable",
-                    "body": "Only source-version-bound task changes can be undone; task creation is retained.",
+                    "body": "Only source-version-bound task changes can be undone. Task creation is retained.",
                 }],
                 "suggestions": [], "usage": self.usage(today),
             }

@@ -558,7 +558,7 @@ def parse_reply(text: str, today: date) -> dict[str, Any]:
             return {"intent": "unknown", "clarification": "That date is in the past. Use snooze YYYY-MM-DD."}
         return {"intent": "snooze", "review_on": review.isoformat()}
     if normalized.startswith(("snooze", "later", "remind me", "next month")):
-        return {"intent": "unknown", "clarification": "Which date? Reply snooze YYYY-MM-DD; no reminder was scheduled."}
+        return {"intent": "unknown", "clarification": "Which date? Reply snooze YYYY-MM-DD. No reminder was scheduled."}
     if normalized.startswith("remember:"):
         return {"intent": "unknown", "clarification": "Clarify the scope first, or use correction: for this proposal."}
     return unknown
