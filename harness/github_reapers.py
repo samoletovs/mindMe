@@ -43,6 +43,11 @@ _FILE_PAGE_SIZE = 100
 
 # Copilot coding-agent author logins vary by surface (REST vs. app install).
 _AGENT_LOGINS = {"copilot-swe-agent", "app/copilot-swe-agent", "copilot"}
+# Since mid-November 2026 the agent opens PRs as the account that assigned it, so a
+# same-repository copilot/ branch with Copilot among the assignees can also be its PR.
+# Each target opts in through ReaperTarget.accept_assigned_agent_prs.
+_AGENT_ASSIGNEE = "Copilot"
+_AGENT_BRANCH_PREFIX = "copilot/"
 
 log = logging.getLogger("mindMe.reapers")
 
@@ -69,6 +74,10 @@ class ReaperTarget:
     branch_prefix: str | None = None
     # outbox: directory that must contain >= 1 ``.md`` file
     outbox_dir: str | None = None
+    # agent_pr: also count a same-repository ``copilot/`` PR with Copilot among its
+    # assignees as the agent's. Turn on only where the target's reaper workflow trusts
+    # the same rule; otherwise every poll dispatches a billed run that merges nothing.
+    accept_assigned_agent_prs: bool = False
 
 
 # The six migrated reapers. Order is irrelevant; each is checked independently.
@@ -80,6 +89,7 @@ TARGETS: tuple[ReaperTarget, ...] = (
         ref="main",
         kind="agent_pr",
         path_prefixes=(f"{vault_layout.folder(vault_layout.MINDVAULT, 'areas')}/agents/research/",),
+        accept_assigned_agent_prs=True,
     ),
     ReaperTarget(
         key="promote",
@@ -89,6 +99,7 @@ TARGETS: tuple[ReaperTarget, ...] = (
         kind="agent_pr",
         path_prefixes=("wiki/",),
         title_prefix="promote:",
+        accept_assigned_agent_prs=True,
     ),
     ReaperTarget(
         key="newsletter",
@@ -97,6 +108,7 @@ TARGETS: tuple[ReaperTarget, ...] = (
         ref="main",
         kind="agent_pr",
         path_prefixes=(f"{vault_layout.folder(vault_layout.MINDVAULT, 'areas')}/agents/newsletters/",),
+        accept_assigned_agent_prs=True,
     ),
     ReaperTarget(
         key="dispatch",
@@ -106,6 +118,7 @@ TARGETS: tuple[ReaperTarget, ...] = (
         kind="agent_pr",
         path_prefixes=(f"{vault_layout.folder(vault_layout.MINDVAULT, 'areas')}/agents/newsletters/",),
         branch_prefix="copilot/dispatch",
+        accept_assigned_agent_prs=True,
     ),
     ReaperTarget(
         key="promote-forward",
@@ -127,6 +140,9 @@ TARGETS: tuple[ReaperTarget, ...] = (
         # to match, so listing only part of the set strands the PR instead of narrowing it.
         path_prefixes=("knowledge/", "people/", "decisions/", "index.md", "log.md"),
         title_prefix="promote:",
+        # Off: this reaper still trusts only the agent as the PR author, so it would skip
+        # an agent PR opened as the assigning account. Turn on once it applies the rule.
+        accept_assigned_agent_prs=False,
     ),
 )
 
@@ -155,6 +171,25 @@ def _is_agent(login: str) -> bool:
     """True if a PR author login belongs to the Copilot coding agent."""
     low = (login or "").lower()
     return low in _AGENT_LOGINS or low.startswith("copilot")
+
+
+def _is_agent_pr(pr: dict, accept_assigned: bool = False) -> bool:
+    """True if a REST pull belongs to the Copilot coding agent: the agent is the
+    author, or - only when ``accept_assigned`` - the PR comes from a same-repository
+    ``copilot/`` branch with Copilot among its assignees."""
+    if _is_agent(((pr.get("user") or {}).get("login")) or ""):
+        return True
+    if not accept_assigned:
+        return False
+    head = pr.get("head") or {}
+    head_repo = ((head.get("repo") or {}).get("full_name")) or ""
+    base_repo = (((pr.get("base") or {}).get("repo") or {}).get("full_name")) or ""
+    return bool(
+        head_repo
+        and head_repo == base_repo
+        and (head.get("ref") or "").startswith(_AGENT_BRANCH_PREFIX)
+        and any((a or {}).get("login") == _AGENT_ASSIGNEE for a in pr.get("assignees") or [])
+    )
 
 
 def _is_finished_title(title: str) -> bool:
@@ -192,8 +227,11 @@ def _pr_matches(target: ReaperTarget, title: str, head_ref: str, paths: list[str
 # --- GitHub REST calls ------------------------------------------------------
 
 
-def _open_agent_prs(client: httpx.Client, repo: str, token: str) -> list[tuple[int, str, str]]:
-    """Open, non-WIP PRs authored by the Copilot agent as ``(number, title, head_ref)``."""
+def _open_agent_prs(
+    client: httpx.Client, repo: str, token: str, accept_assigned: bool = False
+) -> list[tuple[int, str, str]]:
+    """Open, non-WIP Copilot coding-agent PRs as ``(number, title, head_ref)``.
+    ``accept_assigned`` is passed to ``_is_agent_pr``."""
     resp = client.get(
         f"{GITHUB_API}/repos/{repo}/pulls",
         headers=_headers(token),
@@ -202,8 +240,7 @@ def _open_agent_prs(client: httpx.Client, repo: str, token: str) -> list[tuple[i
     resp.raise_for_status()
     prs: list[tuple[int, str, str]] = []
     for pr in resp.json():
-        login = ((pr.get("user") or {}).get("login")) or ""
-        if not _is_agent(login):
+        if not _is_agent_pr(pr, accept_assigned):
             continue
         title = pr.get("title") or ""
         if not _is_finished_title(title):
@@ -260,7 +297,7 @@ def _target_has_candidate(
     client: httpx.Client,
     target: ReaperTarget,
     token: str,
-    pr_cache: dict[str, list[tuple[int, str, str]]],
+    pr_cache: dict[tuple[str, bool], list[tuple[int, str, str]]],
     paths_cache: dict[tuple[str, int], list[str]],
 ) -> bool:
     """Cheap check: does this target have real work waiting? Caches per-repo PR
@@ -268,10 +305,12 @@ def _target_has_candidate(
     if target.kind == "outbox":
         return _outbox_nonempty(client, target.repo, target.outbox_dir or "", token)
 
-    prs = pr_cache.get(target.repo)
+    # Keyed by the identity rule too: targets on one repo may trust different authors.
+    pr_key = (target.repo, target.accept_assigned_agent_prs)
+    prs = pr_cache.get(pr_key)
     if prs is None:
-        prs = _open_agent_prs(client, target.repo, token)
-        pr_cache[target.repo] = prs
+        prs = _open_agent_prs(client, target.repo, token, target.accept_assigned_agent_prs)
+        pr_cache[pr_key] = prs
 
     for number, title, head_ref in prs:
         # Cheap title/branch skips before fetching the PR's files.
@@ -304,7 +343,7 @@ def run_reaper_poll(client: httpx.Client | None = None) -> dict[str, object]:
 
     own_client = client is None
     client = client or httpx.Client(timeout=_HTTP_TIMEOUT)
-    pr_cache: dict[str, list[tuple[int, str, str]]] = {}
+    pr_cache: dict[tuple[str, bool], list[tuple[int, str, str]]] = {}
     paths_cache: dict[tuple[str, int], list[str]] = {}
     results: dict[str, str] = {}
     try:
