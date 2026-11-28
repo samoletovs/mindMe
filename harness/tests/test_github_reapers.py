@@ -110,7 +110,12 @@ def test_is_agent_rejects_human_login():
 
 def test_is_agent_pr_accepts_agent_author_and_owner_opened_agent_branch():
     assert gr._is_agent_pr(_agent_pr(1, "dig: x"))
-    assert gr._is_agent_pr(_owner_opened_pr(2))
+    assert gr._is_agent_pr(_owner_opened_pr(2), accept_assigned=True)
+
+
+def test_is_agent_pr_trusts_only_the_author_unless_the_target_opts_in():
+    assert gr._is_agent_pr(_agent_pr(1, "dig: x"), accept_assigned=False)
+    assert not gr._is_agent_pr(_owner_opened_pr(2))
 
 
 @pytest.mark.parametrize(
@@ -126,7 +131,7 @@ def test_is_agent_pr_accepts_agent_author_and_owner_opened_agent_branch():
     ],
 )
 def test_is_agent_pr_rejects_owner_prs_missing_part_of_the_rule(overrides):
-    assert not gr._is_agent_pr(_owner_opened_pr(3, **overrides))
+    assert not gr._is_agent_pr(_owner_opened_pr(3, **overrides), accept_assigned=True)
 
 
 def test_open_agent_prs_includes_prs_the_agent_opens_as_the_assigning_account():
@@ -138,16 +143,20 @@ def test_open_agent_prs_includes_prs_the_agent_opens_as_the_assigning_account():
         _owner_opened_pr(5, ref="feature/digest"),
         _owner_opened_pr(6, title="[WIP] Weekly digest"),
     ]})
-    assert gr._open_agent_prs(client, "owner/vault", "tok") == [
+    assert gr._open_agent_prs(client, "owner/vault", "tok", accept_assigned=True) == [
         (1, "dig: legacy author", "copilot/x"),
         (2, "Weekly digest", "copilot/digest-2026-11-25"),
+    ]
+    assert gr._open_agent_prs(client, "owner/vault", "tok") == [
+        (1, "dig: legacy author", "copilot/x"),
     ]
 
 
 def test_poll_dispatches_for_a_finished_owner_opened_agent_pr(monkeypatch):
     monkeypatch.setenv("REAPER_GITHUB_TOKEN", "tok")
     target = gr.ReaperTarget("newsletter", "owner/vault", "newsletter-reaper.yml", "main",
-                             "agent_pr", path_prefixes=("areas/agents/newsletters/",))
+                             "agent_pr", path_prefixes=("areas/agents/newsletters/",),
+                             accept_assigned_agent_prs=True)
     monkeypatch.setattr(gr, "TARGETS", (target,))
     client = FakeClient(
         prs={"owner/vault": [_owner_opened_pr(7)]},
@@ -156,6 +165,48 @@ def test_poll_dispatches_for_a_finished_owner_opened_agent_pr(monkeypatch):
     summary = gr.run_reaper_poll(client=client)
     assert client.dispatched == [("owner/vault", "newsletter-reaper.yml")]
     assert summary["results"] == {"newsletter": "dispatched"}
+
+
+def test_poll_keeps_the_identity_rule_per_target_on_a_shared_repo(monkeypatch):
+    # An author-only target polled first must not hide the PR from an opted-in target.
+    monkeypatch.setenv("REAPER_GITHUB_TOKEN", "tok")
+    files = ("areas/agents/newsletters/",)
+    author_only = gr.ReaperTarget("a", "owner/vault", "a.yml", "main", "agent_pr", path_prefixes=files)
+    opted_in = gr.ReaperTarget("b", "owner/vault", "b.yml", "main", "agent_pr", path_prefixes=files,
+                               accept_assigned_agent_prs=True)
+    monkeypatch.setattr(gr, "TARGETS", (author_only, opted_in))
+    client = FakeClient(
+        prs={"owner/vault": [_owner_opened_pr(8)]},
+        files={("owner/vault", 8): [{"filename": "areas/agents/newsletters/digest/no-19.md"}]},
+    )
+    summary = gr.run_reaper_poll(client=client)
+    assert summary["results"] == {"a": "idle", "b": "dispatched"}
+    assert client.dispatched == [("owner/vault", "b.yml")]
+
+
+def test_poll_dispatches_owner_opened_promotions_only_where_the_reaper_trusts_them(monkeypatch):
+    """The family promote reaper still trusts only the agent as the PR author, so
+    dispatching it for an agent PR opened as the assigning account would bill a run
+    that merges nothing, every poll. The knowledge-base promote reaper trusts both."""
+    monkeypatch.setenv("REAPER_GITHUB_TOKEN", "tok")
+    promote = next(t for t in gr.TARGETS if t.key == "promote")
+    family = next(t for t in gr.TARGETS if t.key == "family-promote")
+
+    def promotion(repo: str) -> dict:
+        return _owner_opened_pr(9, title="promote: heat pumps", ref="copilot/promote-1",
+                                head_repo=repo, base_repo=repo)
+
+    client = FakeClient(
+        prs={promote.repo: [promotion(promote.repo)], family.repo: [promotion(family.repo)]},
+        files={
+            (promote.repo, 9): [{"filename": "wiki/heat-pumps.md"}],
+            (family.repo, 9): [{"filename": "knowledge/heat-pumps.md"}, {"filename": "log.md"}],
+        },
+    )
+    summary = gr.run_reaper_poll(client=client)
+    assert summary["results"]["promote"] == "dispatched"
+    assert summary["results"]["family-promote"] == "idle"
+    assert client.dispatched == [(promote.repo, promote.workflow)]
 
 
 def test_is_finished_title_rejects_wip():
