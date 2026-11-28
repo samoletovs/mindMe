@@ -613,7 +613,7 @@ def _action_briefing_extras(sections: list[str]) -> dict:
     if "vault" in sections:
         state = _vault_state()
         result["signals"].append(
-            f"Inbox: {state['inbox']['count']} items; {state['projects']['open_count']} open private projects."
+            f"Inbox: {state['inbox']['count']} items. {state['projects']['open_count']} open private projects."
         )
         if state["projects"]["nearest_deadline"]:
             result["signals"].append(f"Next private project deadline: {state['projects']['nearest_deadline']}. Details remain in the private vault.")
@@ -2404,7 +2404,7 @@ def _daily_summary() -> str:
     focus = _clip(snapshot.get("today_focus") or "", 140)
     if not focus:
         goals = [_clip(goal, 60) for goal in snapshot.get("top_goals") or [] if goal]
-        focus = "; ".join(goals[:2]) if goals else "no dashboard focus captured yet"
+        focus = " · ".join(goals[:2]) if goals else "no dashboard focus captured yet"
 
     journal = snapshot.get("yesterday") or {}
     mood = journal.get("mood") or "n/a"
@@ -2573,11 +2573,11 @@ def _compose_local_briefing() -> str:
         focus_parts.append(today_focus)
     top_goals = [_clip(goal, 80) for goal in snapshot.get("top_goals") or [] if goal]
     if top_goals:
-        focus_parts.append("Top goals: " + "; ".join(top_goals[:3]) + ".")
+        focus_parts.append("Top goals: " + " · ".join(top_goals[:3]) + ".")
     if not focus_parts:
         this_week = [_clip(item, 80) for item in snapshot.get("this_week") or [] if item]
         if this_week:
-            focus_parts.append("This week: " + "; ".join(this_week[:3]) + ".")
+            focus_parts.append("This week: " + " · ".join(this_week[:3]) + ".")
     paragraph_1 = " ".join(focus_parts).strip() or "No current focus is saved in the dashboard."
 
     state = snapshot.get("vault_state") or {}
@@ -2613,7 +2613,7 @@ def _compose_local_briefing() -> str:
     if sections & {"vault", "journal"} and paragraph_2:
         paragraphs.append(paragraph_2)
     if "areas" in sections and snapshot.get("areas"):
-        paragraphs.append("Life areas: " + "; ".join(snapshot["areas"]) + ".")
+        paragraphs.append("Life areas: " + " · ".join(snapshot["areas"]) + ".")
     if "loops" in sections:
         loops = snapshot.get("open_loops") or _empty_open_loops()
         if loops["status"] == "available":
@@ -3160,8 +3160,8 @@ def _briefing_seed(sections: list[str]) -> str:
     if attention:
         parts.append(
             "what needs attention — "
-            + "; ".join(attention)
-            + "; mention these only when they actually need action"
+            + ", ".join(attention)
+            + ". Mention these only when they actually need action"
         )
     if "weather" in enabled:
         parts.append("the weather")
@@ -3172,7 +3172,7 @@ def _briefing_seed(sections: list[str]) -> str:
             "switched off, so do not call any tools and do not invent details."
         )
 
-    numbered = "; ".join(f"({i}) {part}" for i, part in enumerate(parts, start=1))
+    numbered = ", ".join(f"({i}) {part}" for i, part in enumerate(parts, start=1))
     tools = ["get_briefing_context for today's data"]
     if "weather" in enabled:
         tools.append("get_weather for the weather")
@@ -3235,7 +3235,7 @@ def morning_briefing_timer(timer: func.TimerRequest) -> None:
                 with execution_budget(10):
                     _telegram_send(
                         int(os.environ["TELEGRAM_ALLOWED_CHAT_ID"]),
-                        f"Today's knowledge review could not be completed{_failure_reason(exc)}. No successful publication or delivery is claimed. Use /evolve to inspect the retained state; /evolve now retries safe preparation. An unconfirmed delivery needs explicit /evolve retry.",
+                        f"Today's knowledge review could not be completed{_failure_reason(exc)}. No successful publication or delivery is claimed. Use /evolve to inspect the retained state. /evolve now retries safe preparation. An unconfirmed delivery needs explicit /evolve retry.",
                     )
             except (BudgetExceeded, TelegramDeliveryError):
                 log.error("knowledge review failure notice unavailable")
@@ -3334,7 +3334,7 @@ def weekly_review_timer(timer: func.TimerRequest) -> None:
         log.error("weekly nudge failed error=%s", type(exc).__name__)
         try:
             with execution_budget(10):
-                _telegram_send(chat_id, "The weekly review is unavailable. No new action was started. Use /review to try again; /review retry explicitly accepts a possibly repeated message.")
+                _telegram_send(chat_id, "The weekly review is unavailable. No new action was started. Use /review to try again. /review retry explicitly accepts a possibly repeated message.")
         except (BudgetExceeded, TelegramDeliveryError):
             log.error("weekly review failure notice unavailable")
         raise RuntimeError("Weekly review could not be generated") from None

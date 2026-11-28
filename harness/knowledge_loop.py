@@ -334,8 +334,8 @@ class KnowledgeLoop:
                 f"Request {identifier}: {item['status']} · {item['created_on']} · expires {item['expires_on']}"
                 for identifier, item in state["requests"].items()
             ] + [
-                f"Binding {identifier}: expires {item['expires_on']}; "
-                + ("invalidated; " if item.get("invalidated") else "")
+                f"Binding {identifier}: expires {item['expires_on']} · "
+                + ("invalidated · " if item.get("invalidated") else "")
                 + ", ".join(f"{path} @ {sha}" for path, sha in item["sources"].items())
                 for identifier, item in state["bindings"].items()
             ]
@@ -402,7 +402,7 @@ class KnowledgeLoop:
         refreshed = self.store.read()["knowledge"]["topics" if command == "/topics" else "memories"]
         items = [(identifier, item) for identifier, item in items if identifier in refreshed]
         self.send(
-            f"{command} page {page}; {len(refreshed)} saved records. Use {command} <id> to read, {command} forget <id> to delete.\n\n"
+            f"{command} page {page}. {len(refreshed)} saved records. Use {command} <id> to read, {command} forget <id> to delete.\n\n"
             + ("\n\n".join(self._describe(identifier, item, compact=True) for identifier, item in items) or "No records on this page.")
         )
 
@@ -413,7 +413,7 @@ class KnowledgeLoop:
             text = text[:280] + "… (use the ID above to read the full saved text)"
         refs = "\n".join(f"{path} @ {sha}" for path, sha in item["sources"].items())
         return (
-            f"{identifier} [{item.get('kind', 'topic')}; {'active' if item.get('active', True) else 'replaced'}]\n{text}\n"
+            f"{identifier} [{item.get('kind', 'topic')} · {'active' if item.get('active', True) else 'replaced'}]\n{text}\n"
             f"{refs}\nCreated {item['created_on']} · expires {item.get('expires_on', 'when the source changes or is deleted')} · "
             f"used {item.get('use_count', 0)}, last used {item.get('last_used_on') or 'never'}"
             + (f"\nReplaces: {item['supersedes']}" if item.get("supersedes") else "")

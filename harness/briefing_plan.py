@@ -136,7 +136,7 @@ def task_timing(task: dict[str, Any], today: date) -> str:
         parts.append("Selected for today")
     if task.get("waiting_for"):
         parts.append("Waiting: " + task["waiting_for"])
-    return "; ".join(parts)
+    return " · ".join(parts)
 
 
 def source_map(context: dict[str, Any]) -> dict[str, dict[str, Any]]:
