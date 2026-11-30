@@ -108,6 +108,7 @@ def test_ecb_calendar_keeps_only_monetary_policy_decision_days() -> None:
         followed by press conference<br> </dd>
       <dt> 24/02/2027 </dt> <dd> Governing Council of the ECB: non-monetary policy meeting (virtual)<br> </dd>
       <dt> 25/02/2027 </dt> <dd> General Council meeting of the ECB in Frankfurt<br> </dd>
+      <dt> 10/03/2027 </dt> <dd> Governing Council of the ECB: monetary policy meeting in Frankfurt<br> </dd>
       <dt> 11/03/2027 </dt> <dd> Governing Council of the ECB: monetary policy meeting, followed by press conference </dd>
     </dl>"""
     assert fetch_policy_meetings(FakeGet(reply(200, page.encode()))) == [date(2026, 12, 17), date(2027, 3, 11)]

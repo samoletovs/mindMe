@@ -30,7 +30,10 @@ chat and come before every other text handler, so a reply binding cannot claim t
 If no briefing preferences were ever saved, every section is on, so markets start as
 soon as the flag is set. With a saved selection, add the section explicitly. With the
 section off, nothing is checked or sent on schedule, but `/markets` and the commands
-still work.
+still work. While the flag is off, the `markets` section does not exist at all: a saved
+`markets` entry is ignored and the briefing behaves exactly as without this feature.
+The section never adds input to the briefing itself: with only `markets` selected, the
+morning message is the short "sections are switched off" greeting plus any note.
 
 ## Rules
 
@@ -46,7 +49,8 @@ templates.
   22:00 UTC.
 - **Dip rule:** the global equity proxy closes 15% or more below its 52-week high. The
   note says "Dip rule level reached: review your plan." It fires once and re-arms when
-  the proxy is again 14% or less below its high.
+  the proxy is again 14% or less below its high. The weekly block's dip line states the
+  level for the close it shows, so it is correct even before the first morning check.
 - **Price alert:** `above` fires when a close is at or above the level, `below` when it is
   at or below. It fires once and re-arms after a close at least 1% back on the other side,
   so a price that stays near its level does not alert every morning. A new alert starts at
@@ -83,19 +87,22 @@ One EODHD request returns a year of closes for one symbol.
 - `/markets`, `/watch` and `/alert` reuse the private 12-hour copy of the closes. A new
   symbol costs one request.
 
-The worst case is 18 requests on a Sunday. If the allowance is used up, prices are
-omitted with a note until midnight GMT, and the 07:30 UTC check always runs after the
-reset. The ECB and Treasury sources need no key and are not counted.
+The worst case is 18 requests on a Sunday (19 if the morning's private copy could not be
+saved). If the allowance is used up, prices are omitted with a note until midnight GMT,
+and the 07:30 UTC check always runs after the reset. The ECB and Treasury sources need no
+key and are not counted.
 
 ## Timing and cost
 
 No new timer, schedule, model call or Azure resource. The morning check runs inside the
 existing 07:30 UTC morning timer, after the previous US close (20:00 or 21:00 UTC), so
 each run sees the last finished trading day. Weekends and holidays bring no new close, so
-nothing fires twice. The check has its own 15-second limit inside the morning run and
-never blocks the briefing: a failed source omits its line. The weekly block follows the
-existing Sunday 18:00 UTC review as its own message, so a markets failure cannot hide
-the review. The only new cost is the free EODHD account.
+nothing fires twice. The check has its own 10 seconds before the briefing's time limit
+starts, so it cannot take time from the briefing, and it never blocks the briefing: a
+failed source omits its line. The weekly block follows the existing Sunday 18:00 UTC
+review as its own message, so a markets failure cannot hide the review. It uses only the
+time the run has left before the host's 5-minute limit, and its sources keep 15 seconds
+in reserve for the claim and the send. The only new cost is the free EODHD account.
 
 ## Private state
 
@@ -112,11 +119,12 @@ fixtures:
 Invalid preferences or state fail closed: nothing is overwritten and nothing is sent.
 To delete everything, use `/alert clear` and `/unwatch`, or delete the three blobs.
 
-The morning note is delivered first and the state is saved after that. If delivery fails,
-the same note comes again the next morning. If the save fails after delivery, the note
-can come once more. When the action briefing itself fails, its failure notice carries the
-note. The weekly block is claimed before it is sent, so a timer retry does not repeat it.
-Use `/markets` to see it again.
+The morning note is delivered first and the state is saved after that, only when a sent
+message contained the note. If delivery fails, or the briefing completes a message that
+was prepared earlier that day, the same note comes again the next morning. If the save
+fails after delivery, the note can come once more. When the action briefing itself
+fails, its failure notice carries the note. The weekly block is claimed before it is
+sent, so a timer retry does not repeat it. Use `/markets` to see it again.
 
 ## Telemetry
 

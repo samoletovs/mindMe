@@ -226,7 +226,6 @@ def daily_text(events: list[dict[str, Any]]) -> str | None:
 class WeeklyView:
     global_symbol: str
     global_trend: Trend | None
-    dip: dict[str, Any] | None
     us_trend: Trend | None
     deposit: DepositRate | None
     next_meeting: date | None
@@ -264,11 +263,12 @@ def render_weekly(view: WeeklyView) -> str:
     stocks = []
     if view.global_trend:
         stocks.append(_trend_line(f"Global stocks ({view.global_symbol})", view.global_trend))
-        if view.global_trend.below_high_pct is not None:
-            reached = bool(view.dip) and view.dip.get("symbol") == view.global_symbol and view.dip.get("armed") is False
+        below = view.global_trend.below_high_pct
+        if below is not None:
+            # The level shown with the same close, not the morning notice state.
             stocks.append(
                 f"Dip rule ({DIP_THRESHOLD_PCT:.0f}% below the 52-week high): "
-                + ("reached. Review your plan." if reached else "not reached.")
+                + ("level reached. Review your plan." if below >= DIP_THRESHOLD_PCT else "not reached.")
             )
     if view.us_trend:
         stocks.append(_trend_line("S&P 500", view.us_trend))
@@ -288,14 +288,13 @@ def render_weekly(view: WeeklyView) -> str:
             line += f" Week {fmt_pct(view.fx.week_pct)}."
         rates.append(escape(line))
     if view.bonds:
-        terms = []
+        offer_date = max(offer.offer_date for offer in view.bonds)
+        rates.append(escape(f"Savings bonds, offer of {fmt_day(offer_date)}:"))
         for offer in view.bonds:
-            term = f"{fmt_term(offer.months)} {fmt_rate(offer.rate)}"
+            term = f"\u2022 {fmt_term(offer.months)} {fmt_rate(offer.rate)}"
             if offer.previous is not None and abs(offer.rate - offer.previous) > RATE_EPSILON:
                 term += f" (was {fmt_rate(offer.previous)})"
-            terms.append(term)
-        offer_date = max(offer.offer_date for offer in view.bonds)
-        rates.append(escape(f"Savings bonds, offer of {fmt_day(offer_date)}: " + ", ".join(terms) + "."))
+            rates.append(escape(term))
     if rates:
         lines.extend(["", "<b>Rates</b>", *rates])
     if view.watch:

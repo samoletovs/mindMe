@@ -13,6 +13,7 @@ from markets_rules import (
     WeeklyView, completed, daily_text, evaluate_alert, evaluate_bonds, evaluate_dip, render_weekly, trend,
 )
 from telegram_format import word_count
+from test_telegram_voice import _ste_violations
 
 LAST = date(2026, 11, 27)  # a Friday
 
@@ -167,7 +168,6 @@ class AllowedHTML(HTMLParser):
 def view(**changes) -> WeeklyView:
     values = dict(
         global_symbol="TESTG.XETRA", global_trend=trend(history([100.0] * 255 + [84.0])),
-        dip={"symbol": "TESTG.XETRA", "armed": False, "evaluated": "2026-11-27"},
         us_trend=None, deposit=DepositRate(2.5, date(2026, 9, 16), 2.25), next_meeting=date(2026, 12, 17),
         fx=trend([(date(2026, 11, 20), 1.099), (date(2026, 11, 27), 1.0957)]),
         bonds=[BondOffer(3, 2.8, 2.8, date(2026, 11, 25)), BondOffer(12, 3.35, 3.25, date(2026, 11, 25))],
@@ -178,22 +178,35 @@ def view(**changes) -> WeeklyView:
     return WeeklyView(**{**values, **changes})
 
 
-def test_weekly_block_is_safe_html_and_names_sources_it_could_not_read() -> None:
-    html = render_weekly(view())
+def visible(html: str) -> str:
     parsed = AllowedHTML()
     parsed.feed(html)
-    text = "".join(parsed.text)
     assert not parsed.open
+    return "".join(parsed.text)
+
+
+def test_weekly_block_is_safe_html_and_names_sources_it_could_not_read() -> None:
+    html = render_weekly(view())
+    text = visible(html)
     assert "Information only, not advice. You decide and place every order." in text
     assert "Global stocks (TESTG.XETRA): 84.00 on Fri 27 Nov. Week -16.0%. 16.0% below its 52-week high." in text
-    assert "Dip rule (15% below the 52-week high): reached. Review your plan." in text
+    assert "Dip rule (15% below the 52-week high): level reached. Review your plan." in text
     assert "ECB deposit rate: 2.50% since Wed 16 Sep 2026 (was 2.25%)." in text
     assert "Next ECB rate decision: Thu 17 Dec 2026." in text
     assert "EUR/USD (ECB reference rate): 1.0957 on Fri 27 Nov. Week -0.3%." in text
-    assert "Savings bonds, offer of Wed 25 Nov: 3 months 2.80%, 12 months 3.35% (was 3.25%)." in text
+    assert "Savings bonds, offer of Wed 25 Nov:\n\u2022 3 months 2.80%\n\u2022 12 months 3.35% (was 3.25%)" in text
     assert "TESTB.XETRA: no price data now." in text
     assert "TESTA.US below 45.00: waiting." in text
     assert "Not available now: S&P 500." in text
     assert "S&amp;P 500" in html and "S&P 500" not in html
     with_us = render_weekly(view(us_trend=trend(history([5000.0] * 256)), missing=[]))
     assert "S&amp;P 500: 5,000.00 on Fri 27 Nov." in with_us
+
+
+def test_weekly_dip_status_follows_the_close_it_shows_and_every_line_stays_short() -> None:
+    calm = visible(render_weekly(view(global_trend=trend(history([100.0] * 255 + [86.0])))))
+    assert "Dip rule (15% below the 52-week high): not reached." in calm
+    offers = [BondOffer(months, 3.1, 3.0, date(2026, 11, 25)) for months in (3, 6, 12, 24, 36, 60, 84, 120)]
+    full = visible(render_weekly(view(bonds=offers, missing=["S&P 500", "EUR/USD", "next ECB decision"])))
+    assert full.count("(was 3.00%)") == 8
+    assert not _ste_violations(full), _ste_violations(full)

@@ -524,6 +524,17 @@ def test_unshown_changes_are_not_marked_presented(system):
     assert not store.read()["fingerprints"]
 
 
+def test_deliver_returns_the_message_it_actually_sent_even_an_earlier_pending_one(system):
+    loop, store, sent, _, _, _, _ = system
+    assert loop.deliver(TODAY, ["knowledge"]) == sent[0][0]
+    delivery = next(iter(store.state["deliveries"].values()))
+    delivery.update(status="sending", summary_sent=False, text="<b>Prepared earlier</b>", proposal_id=None, fingerprints={})
+    loop.extras = lambda sections: {"markets": "Dip rule level reached: review your plan."}
+    # The new note is not in the message this call completes, so the caller must not count it as sent.
+    assert loop.deliver(TODAY, ["knowledge"]) == "<b>Prepared earlier</b>"
+    assert sent[-1][0] == "<b>Prepared earlier</b>"
+
+
 def test_legacy_plain_delivery_resumes_through_plain_sender(system):
     loop, store, sent, _, _, _, _ = system
     loop.deliver(TODAY, ["knowledge"])

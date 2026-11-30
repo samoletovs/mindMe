@@ -75,7 +75,7 @@ from openai import APIConnectionError, BadRequestError, InternalServerError, Ope
 import vault_layout
 from briefing_actions import ActionError, ActionGateway
 from briefing_loop import BriefingLoop, LoopError
-from briefing_plan import PlanError, plan_schema
+from briefing_plan import PlanError, markets_block, plan_schema
 from briefing_sources import SourceError, load_sources, load_topic_sources, read_knowledge_source, read_source_revision
 from briefing_state import BriefingStore, StateError
 from capture_links import normalize_message_links
@@ -710,8 +710,11 @@ def _weekly_review() -> WeeklyReview:
 # the private container. Logs and spans carry counts, durations and fixed codes only.
 
 _MARKETS_USER_AGENT = "mindMe/1.0 (+https://github.com/samoletovs/mindMe)"
-_MARKETS_TIMEOUT = httpx.Timeout(8.0, connect=4.0)
-_MARKETS_MORNING_SECONDS = 15
+_MARKETS_TIMEOUT = httpx.Timeout(5.0, connect=3.0)
+# The morning check shares the briefing's run (75 s with the daily review): keep it small.
+_MARKETS_MORNING_SECONDS = 10
+# host.json functionTimeout is 300 s. The weekly run keeps a margin below it.
+_WEEKLY_RUN_SECONDS = 285
 _MARKETS_COMMAND_RE = re.compile(r"^/(watch|unwatch|alerts?|markets)(?:@\w+)?(?:\s|$)", re.IGNORECASE)
 
 
@@ -769,31 +772,34 @@ def _markets_section_on() -> bool | None:
 
 
 def _markets_morning() -> MorningResult | None:
-    """Check the market rules for the morning briefing. An optional extra never blocks it."""
-    if not _markets_enabled() or not _markets_section_on():
+    """Check the market rules before the briefing. An optional extra never blocks it."""
+    if not _markets_enabled():
         return None
     started = time.monotonic()
     result = None
     try:
         with execution_budget(_MARKETS_MORNING_SECONDS):
-            result = _markets_service().morning(datetime.now(timezone.utc))
+            if _markets_section_on():
+                result = _markets_service().morning(datetime.now(timezone.utc))
     except Exception as exc:  # noqa: BLE001 - an optional extra must not stop the core briefing
         if result is None:
             log.warning("markets check unavailable error=%s code=%s", type(exc).__name__, _failure_code(exc))
-            return None
+    if result is None:
+        return None
     log.info(
         "markets check done checked=%d failed=%d fired=%d duration=%.2fs",
         result.checked, result.failed, result.fired, time.monotonic() - started,
     )
     if result.text is None:
+        result.delivered = True  # no note to deliver: save the checked state now
         _markets_settle(result)
         return None
     return result
 
 
 def _markets_settle(result: MorningResult | None) -> None:
-    """Save the checked rule state once its note is delivered. A failed save sends it again tomorrow."""
-    if result is None:
+    """Save the checked rule state once its note was delivered. Otherwise it is sent again tomorrow."""
+    if result is None or not result.delivered:
         return
     try:
         with execution_budget(10):
@@ -802,32 +808,51 @@ def _markets_settle(result: MorningResult | None) -> None:
         log.error("markets state not saved error=%s code=%s", type(exc).__name__, _failure_code(exc))
 
 
-def _deliver_weekly_markets(chat_id: int) -> None:
-    """The full markets block after the Sunday review, claimed so a retry cannot repeat it silently."""
-    if not _markets_enabled() or not _markets_section_on():
+def _deliver_weekly_markets(chat_id: int, seconds: float) -> None:
+    """The full markets block after the Sunday review, in the time the run has left.
+
+    It is claimed before it is sent, so a retry cannot repeat it silently. Sources share
+    the time with a reserve, so slow sources omit their lines instead of the whole block.
+    """
+    if not _markets_enabled():
         return
-    now = datetime.now(timezone.utc)
     started = time.monotonic()
+    outcome, chars = "failed", 0
     try:
-        with execution_budget(60):
-            service = _markets_service()
-            if service.weekly_claimed(now.date()):
-                log.info("weekly markets brief already claimed today")
-                return
-            text = service.weekly(now)
-            if not service.claim_weekly(now.date()):
-                log.info("weekly markets brief already claimed today")
-                return
-            _telegram_proposal_send(chat_id, text, None, parse_mode="HTML")
+        if seconds < 20:
+            raise BudgetExceeded()
+        with execution_budget(seconds):
+            if not _markets_section_on():
+                outcome = "off"
+            else:
+                service = _markets_service()
+                text = None
+                if service.weekly_claimed(datetime.now(timezone.utc).date()):
+                    outcome = "claimed"
+                else:
+                    try:
+                        with execution_budget(45, reserve=15):
+                            text = service.weekly(datetime.now(timezone.utc))
+                    except BudgetExceeded:
+                        if text is None:
+                            raise
+                if text is not None and not service.claim_weekly(datetime.now(timezone.utc).date()):
+                    outcome = "claimed"
+                elif text is not None:
+                    _telegram_proposal_send(chat_id, text, None, parse_mode="HTML")
+                    outcome, chars = "sent", len(text)
+                    try:
+                        service.finish_weekly(datetime.now(timezone.utc).date())
+                    except (BudgetExceeded, MarketsError) as exc:
+                        log.warning("weekly markets receipt not saved error=%s", type(exc).__name__)
     except Exception as exc:  # noqa: BLE001 - reported as a failed run without content
-        log.error("weekly markets brief failed error=%s code=%s", type(exc).__name__, _failure_code(exc))
-        raise RuntimeError("Weekly markets brief incomplete") from None
-    try:
-        with execution_budget(10):
-            service.finish_weekly(now.date())
-    except (BudgetExceeded, MarketsError) as exc:
-        log.warning("weekly markets receipt not saved error=%s", type(exc).__name__)
-    log.info("weekly markets brief sent chars=%d duration=%.2fs", len(text), time.monotonic() - started)
+        if outcome == "failed":
+            log.error("weekly markets brief failed error=%s code=%s", type(exc).__name__, _failure_code(exc))
+            raise RuntimeError("Weekly markets brief incomplete") from None
+    if outcome == "sent":
+        log.info("weekly markets brief sent chars=%d duration=%.2fs", chars, time.monotonic() - started)
+    elif outcome == "claimed":
+        log.info("weekly markets brief already claimed today")
 
 
 def _handle_markets_command(chat_id: int, text: str) -> func.HttpResponse:
@@ -2316,34 +2341,41 @@ _BRIEFING_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
     "loops": ("open ideas and tasks", ("open_loops",)),
     "weather": ("local weather", ()),
     "knowledge": ("new notes, research and connections (action briefing)", ("knowledge",)),
-    "markets": ("market brief on Sunday, a morning line when a market rule fires", ()),
 }
 BRIEFING_SECTION_NAMES: tuple[str, ...] = tuple(_BRIEFING_SECTIONS)
+# The opt-in markets section exists only while MINDME_MARKETS_ENABLED is on, so a disabled
+# feature cannot change a saved selection, the default or any briefing input.
+_MARKETS_SECTION_HELP = "market brief on Sunday, a morning line when a market rule fires"
 _MARKETS_DISABLED_BRIEFING = "Markets are disabled. Your briefing preferences are unchanged."
 
 
-def _visible_briefing_sections() -> list[str]:
-    """Section names to show. Markets stay hidden while the feature is off."""
-    return [name for name in BRIEFING_SECTION_NAMES if name != "markets" or _markets_enabled()]
+def _briefing_section_names() -> tuple[str, ...]:
+    return BRIEFING_SECTION_NAMES + (("markets",) if _markets_enabled() else ())
+
+
+def _core_sections(sections: list[str]) -> list[str]:
+    """The sections the briefing itself reads. Markets only add their own note."""
+    return [name for name in sections if name != "markets"]
 
 
 def _normalize_briefing_sections(sections: object) -> list[str]:
     """Keep known section names, de-duplicated and in canonical order."""
+    names = _briefing_section_names()
     if not isinstance(sections, (list, tuple, set)):
-        return list(BRIEFING_SECTION_NAMES)
+        return list(names)
     chosen = {
         item.strip().lower()
         for item in sections
-        if isinstance(item, str) and item.strip().lower() in _BRIEFING_SECTIONS
+        if isinstance(item, str) and item.strip().lower() in names
     }
-    return [name for name in BRIEFING_SECTION_NAMES if name in chosen]
+    return [name for name in names if name in chosen]
 
 
 def _briefing_prefs() -> list[str]:
     """Enabled sections; only an absent preferences document uses the default."""
     raw = _read_os_text(_BRIEFING_PREFS_BLOB)
     if not raw:
-        return list(BRIEFING_SECTION_NAMES)
+        return list(_briefing_section_names())
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
@@ -2386,8 +2418,9 @@ def _briefing_settings_text(sections: list[str]) -> str:
     """/briefing — current selection plus usage help."""
     enabled = set(sections)
     lines = [
-        f"{'✅' if name in enabled else '⬜'} {name} — {_BRIEFING_SECTIONS[name][0]}"
-        for name in _visible_briefing_sections()
+        f"{'✅' if name in enabled else '⬜'} {name} — "
+        + (_MARKETS_SECTION_HELP if name == "markets" else _BRIEFING_SECTIONS[name][0])
+        for name in _briefing_section_names()
     ]
     return (
         "🌅 Morning briefing sections\n"
@@ -2421,17 +2454,18 @@ def _handle_briefing_command(argument: str) -> str:
     requested = [part for part in re.split(r"[\s,]+", arg.lower()) if part]
     if not _markets_enabled() and any(part.lstrip("+-") == "markets" for part in requested):
         return _MARKETS_DISABLED_BRIEFING
+    known = _briefing_section_names()
     if requested in (["all"], ["reset"]):
-        sections = list(BRIEFING_SECTION_NAMES)
+        sections = list(known)
     elif any(part[0] in "+-" for part in requested):
         names = [part[1:] if part[0] in "+-" else part for part in requested]
-        unknown = [name for name in names if name not in _BRIEFING_SECTIONS]
+        unknown = [name for name in names if name not in known]
         if unknown:
             return (
                 "unknown section: "
                 + ", ".join(sorted(set(unknown)))
                 + "\nvalid sections: "
-                + ", ".join(_visible_briefing_sections())
+                + ", ".join(known)
             )
         current = set(_briefing_prefs())
         for part, name in zip(requested, names):
@@ -2441,13 +2475,13 @@ def _handle_briefing_command(argument: str) -> str:
                 current.add(name)
         sections = _normalize_briefing_sections(current)
     else:
-        unknown = [name for name in requested if name not in _BRIEFING_SECTIONS]
+        unknown = [name for name in requested if name not in known]
         if unknown:
             return (
                 "unknown section: "
                 + ", ".join(sorted(set(unknown)))
                 + "\nvalid sections: "
-                + ", ".join(_visible_briefing_sections())
+                + ", ".join(known)
             )
         sections = _normalize_briefing_sections(requested)
 
@@ -3383,14 +3417,20 @@ def _briefing_seed(sections: list[str]) -> str:
 )
 def morning_briefing_timer(timer: func.TimerRequest) -> None:
     if not _daily_evolve_enabled():
-        _deliver_morning_briefing()
+        markets = _markets_morning()
+        try:
+            _run_morning_briefing(markets)
+        finally:
+            _markets_settle(markets)
         return
     with execution_budget(270):
+        # Markets get their own time before the briefing's 75 s and settle after it.
+        markets = _markets_morning()
         failed = False
         briefing_finished = False
         try:
             with execution_budget(75):
-                _deliver_morning_briefing()
+                _run_morning_briefing(markets)
                 briefing_finished = True
         except (RuntimeError, TelegramDeliveryError) as exc:
             failed = True
@@ -3409,6 +3449,7 @@ def morning_briefing_timer(timer: func.TimerRequest) -> None:
                         )
                 except (BudgetExceeded, TelegramDeliveryError):
                     log.error("action briefing timeout notice unavailable")
+        _markets_settle(markets)
         try:
             with execution_budget(170, reserve=20):
                 if "knowledge" in _briefing_prefs():
@@ -3428,14 +3469,25 @@ def morning_briefing_timer(timer: func.TimerRequest) -> None:
             raise RuntimeError("Morning delivery incomplete") from None
 
 
-def _deliver_morning_briefing() -> None:
-    markets = _markets_morning()
+def _run_morning_briefing(markets: MorningResult | None) -> None:
+    # Without a markets note, keep the original zero-argument call.
+    if markets is None:
+        _deliver_morning_briefing()
+    else:
+        _deliver_morning_briefing(markets)
+
+
+def _deliver_morning_briefing(markets: MorningResult | None = None) -> None:
+    """The morning briefing. A markets note is marked delivered only when a sent message held it."""
     if _action_briefing_enabled():
         try:
             _task_maintenance()
             _knowledge_loop().maintenance(date.today())
             loop = _briefing_loop(markets_line=markets.text) if markets else _briefing_loop()
-            loop.deliver(date.today(), _briefing_prefs())
+            sent = loop.deliver(date.today(), _core_sections(_briefing_prefs()))
+            # deliver() can complete an earlier pending message instead of this one.
+            if markets and isinstance(sent, str) and markets_block(markets.text) in sent:
+                markets.delivered = True
         except (TaskError, StateError, SourceError, LoopError, ActionError, PlanError, AzureError, OpenAIError, httpx.HTTPError, TelegramDeliveryError) as exc:
             log.error(
                 "action briefing failed error=%s code=%s",
@@ -3451,9 +3503,9 @@ def _deliver_morning_briefing() -> None:
             except TelegramDeliveryError:
                 log.error("action briefing failure notice could not be delivered")
             else:
-                _markets_settle(markets)
+                if markets:
+                    markets.delivered = True
             raise RuntimeError("Action briefing failed; no completed delivery is claimed") from None
-        _markets_settle(markets)
         return
     started = time.monotonic()
     chat_id = int(os.environ["TELEGRAM_ALLOWED_CHAT_ID"])
@@ -3461,7 +3513,7 @@ def _deliver_morning_briefing() -> None:
     warning = ""
 
     try:
-        sections = _briefing_prefs()
+        sections = _core_sections(_briefing_prefs())
         if set(sections) - {"weather"}:
             try:
                 warning = _freshness_warning(_mirror_freshness(date.today()))
@@ -3485,7 +3537,8 @@ def _deliver_morning_briefing() -> None:
     if markets:
         reply = f"{reply}\n\nMarkets: {markets.text}"
     _telegram_send(chat_id, reply)
-    _markets_settle(markets)
+    if markets:
+        markets.delivered = True
     log.info(
         "briefing sent chat=%s out_len=%d duration=%.2fs",
         chat_id, len(reply), time.monotonic() - started,
@@ -3534,7 +3587,8 @@ def weekly_review_timer(timer: func.TimerRequest) -> None:
             log.error("weekly review failure notice unavailable")
         raise RuntimeError("Weekly review could not be generated") from None
     # The markets block is a separate message, so a markets failure cannot hide the review.
-    _deliver_weekly_markets(chat_id)
+    # host.json stops a run at 300 s: the block gets only the time this run has left.
+    _deliver_weekly_markets(chat_id, _WEEKLY_RUN_SECONDS - (time.monotonic() - started))
 
 
 # --- Functions: task web entry points --------------------------------------

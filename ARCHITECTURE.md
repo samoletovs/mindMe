@@ -218,11 +218,13 @@ These are enforced by tests where they can be. [AGENTS.md](AGENTS.md) has the fu
 - `_deliver_morning_briefing()` is the action briefing when
   `MINDME_ACTION_BRIEFING_ENABLED` is on (task and knowledge maintenance, then
   `BriefingLoop.deliver`), otherwise a companion call with a local fallback.
-- With `MINDME_MARKETS_ENABLED` and the `markets` section on, it first runs the markets
-  check (`_markets_morning`, its own 15 s budget, failures swallowed and logged by type).
-  A fired rule becomes one fixed **Markets** note in either briefing, or in the action
-  briefing's failure notice, and `_markets_settle` saves the rule state only after that
-  message is sent.
+- With `MINDME_MARKETS_ENABLED` and the `markets` section on, the timer first runs the
+  markets check (`_markets_morning`, its own 10 s budget, before the briefing's 75 s and
+  with failures swallowed and logged by type). A fired rule becomes one fixed **Markets**
+  note in either briefing, or in the action briefing's failure notice. After the briefing
+  block, `_markets_settle` saves the rule state, but only when a sent message contained
+  the note: `BriefingLoop.deliver` returns the text it sent, which can be an earlier
+  pending message.
 - The review makes up to three model attempts (`_generate_evolve_review`), each logged
   without text. A briefing that overruns its 75 s is reported in action-briefing mode with a
   notice that starts no action, and the review still gets its own turn. Any failure ends the

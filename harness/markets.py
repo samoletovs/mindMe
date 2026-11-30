@@ -245,6 +245,8 @@ class MorningResult:
     failed: int
     fired: int
     settle: Callable[[], None]
+    # Set by the caller only when a sent message contained ``text``.
+    delivered: bool = False
 
 
 def parse_symbol(text: str) -> str | None:
@@ -407,7 +409,7 @@ class Markets:
         elif "price_source_limit" in self.price_errors:
             notes.append("The daily price request limit is used up. Prices return after midnight GMT.")
         return render_weekly(WeeklyView(
-            global_symbol=self.global_proxy, global_trend=global_trend, dip=state["dip"] or None,
+            global_symbol=self.global_proxy, global_trend=global_trend,
             us_trend=us_trend, deposit=deposit,
             next_meeting=next((day for day in meetings or [] if day >= today), None),
             fx=trend(fx) if fx else None, bonds=bonds, watch=watch,

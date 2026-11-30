@@ -186,9 +186,8 @@ def parse_policy_meetings(text: str) -> list[date]:
     days = set()
     for day, month, year, description in _MEETING_ROW.findall(text):
         plain = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", unescape(description))).lower()
-        if "monetary policy meeting" not in plain or "non-monetary" in plain:
-            continue
-        if "day 1" in plain and "press conference" not in plain:
+        # Every decision day is followed by a press conference. A first day is not always labelled.
+        if "monetary policy meeting" not in plain or "non-monetary" in plain or "press conference" not in plain:
             continue
         try:
             days.add(date(int(year), int(month), int(day)))

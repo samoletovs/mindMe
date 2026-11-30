@@ -178,12 +178,12 @@ timer, model call or Azure resource. See [markets.md](markets.md).
 
 ```
 morning_briefing_timer 07:30 UTC
-  └─ markets check (own 15 s limit, never blocks the briefing)
+  └─ markets check (own 10 s, before the briefing's 75 s; never blocks the briefing)
        ├─ EODHD end-of-day API: global proxy + alert symbols   (key: Key Vault reference)
        ├─ Latvian Treasury savings bond offers                  (no key)
        └─ rule fired → one deterministic "Markets" note in the briefing
-            → markets-state.json saved only after delivery
-weekly_review_timer Sunday 18:00 UTC (after the review, as its own message)
+            → markets-state.json saved only after a sent message held the note
+weekly_review_timer Sunday 18:00 UTC (after the review, as its own message, in the time left)
   └─ weekly block ← EODHD (12-hour private copy), ECB Data Portal, ECB calendar, Treasury
 Owner commands /watch /unwatch /alert /alerts /markets (allow-listed chat only)
   └─ markets-prefs.json (ETag compare-and-swap)

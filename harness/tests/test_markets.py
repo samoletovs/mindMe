@@ -15,8 +15,9 @@ import httpx
 import pytest
 from azure.core.exceptions import ResourceExistsError, ResourceModifiedError, ResourceNotFoundError
 
+import execution_budget as budget
 import function_app as fa
-from briefing_plan import render_briefing
+from briefing_plan import markets_block, render_briefing
 from markets import (
     ALERT_HELP, LEVEL_HELP, MAX_ALERTS, MAX_WATCHLIST, PREFS_BLOB, SECTION_OFF, STATE_BLOB, SYMBOL_HELP,
     Markets, MarketsError, MorningResult,
@@ -227,22 +228,27 @@ def test_markets_are_off_by_default_with_no_storage_or_network(owner: Mock, monk
     assert response.status_code == 200
     owner.assert_called_once_with(7, "Markets are disabled. Nothing was checked or changed.")
     assert fa._markets_morning() is None
-    fa._deliver_weekly_markets(7)
+    fa._deliver_weekly_markets(7, 100)
 
 
-def test_briefing_hides_and_refuses_the_markets_section_while_disabled(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_markets_section_exists_only_while_markets_are_enabled(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(fa, "_read_os_text", lambda _path: "")
+    assert "markets" not in fa.BRIEFING_SECTION_NAMES
+    assert fa._briefing_prefs() == list(fa.BRIEFING_SECTION_NAMES)
+    monkeypatch.setattr(fa, "_read_os_text", lambda _path: '{"sections": ["focus", "markets"]}')
+    assert fa._briefing_prefs() == ["focus"]
     monkeypatch.setattr(fa, "_save_briefing_prefs", Mock(side_effect=AssertionError("must not save")))
-    monkeypatch.setattr(fa, "_briefing_prefs", lambda: list(fa.BRIEFING_SECTION_NAMES))
     for argument in ("+markets", "-markets", "markets weather"):
         assert fa._handle_briefing_command(argument) == "Markets are disabled. Your briefing preferences are unchanged."
     assert "markets" not in fa._handle_briefing_command("")
+
     monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
+    assert fa._briefing_prefs() == ["focus", "markets"]
     assert "✅ markets — market brief on Sunday" in fa._handle_briefing_command("")
     saved = []
     monkeypatch.setattr(fa, "_save_briefing_prefs", lambda sections: saved.append(sections) or True)
-    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["focus"])
-    fa._handle_briefing_command("+markets")
-    assert saved == [["focus", "markets"]]
+    fa._handle_briefing_command("-markets")
+    assert saved == [["focus"]]
 
 
 def test_commands_reach_only_the_allowed_chat_and_reply_after_saving(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -265,62 +271,94 @@ def test_commands_reach_only_the_allowed_chat_and_reply_after_saving(owner: Mock
     assert html.call_args.kwargs == {"parse_mode": "HTML"}
 
 
-def morning_markets(monkeypatch: pytest.MonkeyPatch, events: list, text: str = "Dip rule level reached: review your plan.") -> None:
+NOTE = "Dip rule level reached: review your plan."
+
+
+def morning_markets(monkeypatch: pytest.MonkeyPatch, events: list, sections: list[str] | None = None) -> None:
     monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
-    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["markets"])
+    monkeypatch.delenv("MINDME_DAILY_EVOLVE_ENABLED", raising=False)
+    monkeypatch.setattr(fa, "_briefing_prefs", lambda: sections or ["markets"])
     settle = Mock(side_effect=lambda: events.append(("settle", None)))
     checker = Mock()
-    checker.morning.return_value = MorningResult(text, 2, 0, 1, settle)
+    checker.morning.side_effect = lambda now: MorningResult(NOTE, 2, 0, 1, settle)
     monkeypatch.setattr(fa, "_markets_service", lambda: checker)
 
 
 def test_companion_morning_adds_the_markets_line_and_settles_only_after_delivery(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     events: list = []
     morning_markets(monkeypatch, events)
-    monkeypatch.setattr(fa, "_mirror_freshness", lambda today: {"status": "current"})
-    monkeypatch.setattr(fa, "_ask_companion", lambda seed: "Synthetic briefing.")
+    monkeypatch.setattr(fa, "_mirror_freshness", Mock(side_effect=AssertionError("markets alone read no personal context")))
+    seeds: list[str] = []
+    monkeypatch.setattr(fa, "_ask_companion", lambda seed: seeds.append(seed) or "Synthetic briefing.")
     owner.side_effect = lambda chat, text: events.append(("send", text))
-    fa._deliver_morning_briefing()
-    assert events == [
-        ("send", "Synthetic briefing.\n\nMarkets: Dip rule level reached: review your plan."), ("settle", None),
-    ]
+    fa.morning_briefing_timer(None)
+    assert events == [("send", f"Synthetic briefing.\n\nMarkets: {NOTE}"), ("settle", None)]
+    assert "do not call any tools" in seeds[0]  # markets are not an input of the briefing itself
     events.clear()
     owner.side_effect = fa.TelegramDeliveryError("synthetic")
     with pytest.raises(fa.TelegramDeliveryError):
-        fa._deliver_morning_briefing()
+        fa.morning_briefing_timer(None)
     assert events == []
 
 
-@pytest.mark.parametrize("fails", [False, True])
-def test_action_briefing_carries_the_line_even_in_its_failure_notice(owner: Mock, monkeypatch: pytest.MonkeyPatch, fails: bool) -> None:
+@pytest.mark.parametrize("outcome", ["sent", "earlier_message", "failed"])
+def test_action_briefing_settles_only_when_a_sent_message_held_the_note(owner: Mock, monkeypatch: pytest.MonkeyPatch, outcome: str) -> None:
     events: list = []
     morning_markets(monkeypatch, events)
     monkeypatch.setenv("MINDME_ACTION_BRIEFING_ENABLED", "true")
     monkeypatch.setattr(fa, "_task_maintenance", lambda: None)
     monkeypatch.setattr(fa, "_knowledge_loop", Mock)
     loop = Mock()
-    loop.deliver.side_effect = (lambda *_: (_ for _ in ()).throw(fa.PlanError("synthetic_failure"))) if fails else (lambda *_: events.append(("briefing", None)))
+    if outcome == "failed":
+        loop.deliver.side_effect = fa.PlanError("synthetic_failure")
+    else:
+        # deliver() may complete a message prepared earlier today, which has no markets note.
+        loop.deliver.return_value = "<b>Morning focus</b>" + ("\n\n" + markets_block(NOTE) if outcome == "sent" else "")
     factory = Mock(return_value=loop)
     monkeypatch.setattr(fa, "_briefing_loop", factory)
     owner.side_effect = lambda chat, text: events.append(("send", text))
-    if fails:
+    if outcome == "failed":
         with pytest.raises(RuntimeError):
-            fa._deliver_morning_briefing()
-        assert events[0][1].endswith("Try /briefing now.\n\nMarkets: Dip rule level reached: review your plan.")
+            fa.morning_briefing_timer(None)
+        assert events[0][1].endswith(f"Try /briefing now.\n\nMarkets: {NOTE}")
     else:
-        fa._deliver_morning_briefing()
-        assert events[0] == ("briefing", None)
-    factory.assert_called_once_with(markets_line="Dip rule level reached: review your plan.")
-    assert events[-1] == ("settle", None)
+        fa.morning_briefing_timer(None)
+    factory.assert_called_once_with(markets_line=NOTE)
+    assert loop.deliver.call_args.args[1] == []
+    assert (events[-1:] == [("settle", None)]) is (outcome != "earlier_message")
+
+
+def test_the_markets_check_and_save_run_outside_the_75_second_briefing_budget(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    monkeypatch.setattr(budget.time, "monotonic", lambda: clock[0])
+    monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
+    monkeypatch.setenv("MINDME_DAILY_EVOLVE_ENABLED", "true")
+    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["focus", "markets"])
+    events: list = []
+
+    def check(now: datetime) -> MorningResult:
+        clock[0] += 9  # a slow price source, inside the check's own 10 s
+        return MorningResult(NOTE, 1, 0, 1, lambda: events.append(("settle", budget.remaining_seconds())))
+
+    def briefing(markets: MorningResult) -> None:
+        events.append(("briefing", budget.remaining_seconds()))
+        clock[0] += 74
+        budget.checkpoint()
+        markets.delivered = True
+
+    monkeypatch.setattr(fa, "_markets_service", lambda: SimpleNamespace(morning=check))
+    monkeypatch.setattr(fa, "_deliver_morning_briefing", briefing)
+    fa.morning_briefing_timer(None)
+    assert events == [("briefing", 75), ("settle", 10)]
 
 
 def test_a_markets_failure_never_blocks_the_morning_briefing(owner: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
     monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
-    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["markets"])
+    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["focus", "markets"])
     monkeypatch.setattr(fa, "_markets_service", Mock(side_effect=KeyError("AZURE_STORAGE_ACCOUNT")))
     monkeypatch.setattr(fa, "_mirror_freshness", lambda today: {"status": "current"})
     monkeypatch.setattr(fa, "_ask_companion", lambda seed: "Synthetic briefing.")
-    fa._deliver_morning_briefing()
+    fa.morning_briefing_timer(None)
     owner.assert_called_once_with(7, "Synthetic briefing.")
     assert "markets check unavailable error=KeyError" in caplog.text
 
@@ -345,7 +383,7 @@ def test_the_markets_line_always_fits_the_one_minute_morning_overview(value: str
     }
     plan = {"focus": value, "focus_task": task, "focus_path": task["path"], "changes": [], "proposal": {"id": "p"}}
     text, _ = render_briefing(plan, context, date(2026, 11, 30))
-    assert "<b>Markets</b>\n" + note.replace("&", "&amp;") in text
+    assert markets_block(note) in text
     assert word_count(text) <= 190 and units(text) <= 3200
 
 
@@ -377,6 +415,16 @@ def test_a_weekly_markets_failure_fails_the_run_without_hiding_the_review(owner:
     with pytest.raises(RuntimeError, match="Weekly markets brief incomplete"):
         fa.weekly_review_timer(None)
     owner.assert_called_once_with(7, "Synthetic weekly nudge.")
+
+
+def test_the_weekly_block_starts_only_with_time_left_before_the_host_timeout(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
+    unexpected = Mock(side_effect=AssertionError("no time is left for markets"))
+    monkeypatch.setattr(fa, "_markets_service", unexpected)
+    monkeypatch.setattr(fa, "_briefing_prefs", unexpected)
+    with pytest.raises(RuntimeError, match="Weekly markets brief incomplete"):
+        fa._deliver_weekly_markets(7, 12)
+    owner.assert_not_called()
 
 
 def test_market_requests_and_logs_carry_no_key_symbol_or_level(owner: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
