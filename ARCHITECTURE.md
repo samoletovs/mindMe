@@ -212,9 +212,10 @@ These are enforced by tests where they can be. [AGENTS.md](AGENTS.md) has the fu
 `morning_briefing_timer` fires at 07:30 UTC.
 
 - With `MINDME_DAILY_EVOLVE_ENABLED` off it only calls `_deliver_morning_briefing()`.
-- With it on, the run is nested budgets: **270 s** for the run, **75 s** for the briefing,
+- With it on, the run is nested budgets: **285 s** for the run, **75 s** for the briefing,
   **170 s** (reserving 20 s) for the knowledge review, and a fresh **10 s** for each failure
-  notice, so a spent budget can still say so.
+  notice, so a spent budget can still say so. The run also holds the opt-in markets check
+  and its save (10 s each), so they never take time from the briefing or the review.
 - `_deliver_morning_briefing()` is the action briefing when
   `MINDME_ACTION_BRIEFING_ENABLED` is on (task and knowledge maintenance, then
   `BriefingLoop.deliver`), otherwise a companion call with a local fallback.

@@ -3232,9 +3232,9 @@ def telegram_webhook(req: func.HttpRequest) -> func.HttpResponse:
         ):
             loop = _briefing_loop()
             if user_text == "/briefing now":
-                loop.deliver(date.today(), _briefing_prefs())
+                loop.deliver(date.today(), _core_sections(_briefing_prefs()))
             elif user_text == "/briefing details":
-                _telegram_send(chat_id, loop.details(date.today(), _briefing_prefs()))
+                _telegram_send(chat_id, loop.details(date.today(), _core_sections(_briefing_prefs())))
             else:
                 reply = loop.proposals_command(user_text.endswith(" all")) if user_text.startswith("/proposals") else loop.memory_command(user_text[7:])
                 _telegram_send(chat_id, reply)
@@ -3408,6 +3408,11 @@ def _briefing_seed(sections: list[str]) -> str:
 
 # --- Function: morning_briefing_timer --------------------------------------
 
+# Markets check 10 s + briefing 75 s + markets save 10 s + review 170 s + reserve 20 s.
+# host.json stops a run at 300 s.
+_MORNING_RUN_SECONDS = 285
+
+
 @app.function_name(name="morning_briefing_timer")
 @app.timer_trigger(
     schedule="0 30 7 * * *",
@@ -3423,7 +3428,7 @@ def morning_briefing_timer(timer: func.TimerRequest) -> None:
         finally:
             _markets_settle(markets)
         return
-    with execution_budget(270):
+    with execution_budget(_MORNING_RUN_SECONDS):
         # Markets get their own time before the briefing's 75 s and settle after it.
         markets = _markets_morning()
         failed = False

@@ -328,12 +328,12 @@ def test_action_briefing_settles_only_when_a_sent_message_held_the_note(owner: M
     assert (events[-1:] == [("settle", None)]) is (outcome != "earlier_message")
 
 
-def test_the_markets_check_and_save_run_outside_the_75_second_briefing_budget(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_markets_check_and_save_take_no_time_from_the_briefing_or_the_review(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
     clock = [0.0]
     monkeypatch.setattr(budget.time, "monotonic", lambda: clock[0])
     monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
     monkeypatch.setenv("MINDME_DAILY_EVOLVE_ENABLED", "true")
-    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["focus", "markets"])
+    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["focus", "knowledge", "markets"])
     events: list = []
 
     def check(now: datetime) -> MorningResult:
@@ -346,10 +346,31 @@ def test_the_markets_check_and_save_run_outside_the_75_second_briefing_budget(ow
         budget.checkpoint()
         markets.delivered = True
 
+    def settle_slowly() -> None:
+        clock[0] += 9
+
     monkeypatch.setattr(fa, "_markets_service", lambda: SimpleNamespace(morning=check))
     monkeypatch.setattr(fa, "_deliver_morning_briefing", briefing)
+    monkeypatch.setattr(fa, "_evolve_loop", lambda: SimpleNamespace(run=lambda today: events.append(("review", budget.remaining_seconds()))))
+    original_settle = fa._markets_settle
+    monkeypatch.setattr(fa, "_markets_settle", lambda result: (original_settle(result), settle_slowly()))
     fa.morning_briefing_timer(None)
-    assert events == [("briefing", 75), ("settle", 10)]
+    assert events == [("briefing", 75), ("settle", 10), ("review", 170)]
+
+
+def test_briefing_now_does_not_pass_markets_to_the_briefing(owner: Mock, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("MINDME_MARKETS_ENABLED", "true")
+    monkeypatch.setenv("MINDME_ACTION_BRIEFING_ENABLED", "true")
+    monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["markets"])
+    monkeypatch.setattr(fa, "_knowledge_reply", lambda *_: False)
+    monkeypatch.setattr(fa, "_evolve_reply", lambda *_: None)
+    monkeypatch.setattr(fa, "_proposal_reply", lambda *_: None)
+    loop = Mock()
+    loop.details.return_value = "Synthetic details."
+    monkeypatch.setattr(fa, "_briefing_loop", lambda: loop)
+    for command in ("/briefing now", "/briefing details"):
+        assert fa.telegram_webhook(request({"message": {"chat": {"id": 7}, "text": command}})).status_code == 200
+    assert loop.deliver.call_args.args[1] == [] and loop.details.call_args.args[1] == []
 
 
 def test_a_markets_failure_never_blocks_the_morning_briefing(owner: Mock, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture) -> None:
