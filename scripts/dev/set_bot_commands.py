@@ -32,6 +32,8 @@ COMMANDS = [
     {"command": "status", "description": "Check your vault status"},
     {"command": "briefing", "description": "Choose morning briefing sections"},
     {"command": "review", "description": "Review weekly progress and priorities"},
+    {"command": "markets", "description": "Market brief now (when markets are on)"},
+    {"command": "alerts", "description": "Your price alerts and watchlist"},
     {"command": "help", "description": "What mindMe can do"},
 ]
 

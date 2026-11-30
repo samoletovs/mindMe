@@ -249,10 +249,12 @@ def test_help_keeps_knowledge_actions_feedback_and_inspection_commands(monkeypat
 
 @pytest.mark.parametrize("command", ["/start", "/help"])
 @pytest.mark.parametrize("briefing", ["true", "false"])
-def test_fixed_command_replies_follow_ste(monkeypatch: pytest.MonkeyPatch, command: str, briefing: str) -> None:
+@pytest.mark.parametrize("markets", ["true", "false"])
+def test_fixed_command_replies_follow_ste(monkeypatch: pytest.MonkeyPatch, command: str, briefing: str, markets: str) -> None:
     monkeypatch.setenv("TELEGRAM_ALLOWED_CHAT_ID", "7")
     monkeypatch.setenv("TELEGRAM_WEBHOOK_SECRET", "synthetic")
     monkeypatch.setenv("MINDME_ACTION_BRIEFING_ENABLED", briefing)
+    monkeypatch.setenv("MINDME_MARKETS_ENABLED", markets)
     monkeypatch.setattr(fa, "_verify_telegram_secret", lambda _: True)
     monkeypatch.setattr(fa, "_knowledge_reply", lambda *_: False)
     monkeypatch.setattr(fa, "_evolve_reply", lambda *_: None)

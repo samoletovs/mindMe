@@ -197,6 +197,25 @@ Dig/Apply preparation, feedback and topic commands compatible with it. A local
 mocked test proves routing and prompt construction, not live model wording;
 record the live sample and deployed/registered versions after rollout.
 
+## Markets rollout
+
+The markets brief and price alerts are implemented behind `MINDME_MARKETS_ENABLED`
+(default off). Merging the code enables nothing. The exact steps are in
+[markets.md](markets.md#enable):
+
+1. Run this file's [pre-deploy checklist](#pre-deploy-checklist): the personal
+   subscription and the remaining budget come first.
+2. Store a free EODHD token as the `markets-eod-api-key` Key Vault secret and set
+   `MINDME_MARKETS_EOD_API_KEY` to its Key Vault reference. Never put the token in a file.
+3. Publish `harness/`, set `MINDME_MARKETS_ENABLED=true`, then refresh the command menu
+   with `scripts/dev/set_bot_commands.py`.
+4. In Telegram: `/briefing +markets`, `/markets`, then `/watch` and `/alert`.
+5. Record the deployed revision and the first `markets check done` and
+   `weekly markets brief sent` traces.
+
+It adds no timer, model call, Azure resource or paid plan. Roll back with
+`MINDME_MARKETS_ENABLED=false`; the private `markets-*.json` blobs remain until deleted.
+
 ## Verified action-briefing release: 2026-09-13
 
 - memex [PR #3](https://github.com/samoletovs/memex/pull/3) merged as `0c9730f`;

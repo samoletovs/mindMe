@@ -174,6 +174,14 @@ SDK telemetry regression alongside any tracing changes.
   code edits or completed work. Existing morning/Sunday timers prune bounded
   operational memory for the recently active owner and reconcile approved action
   receipts; no new timer, automatic research or repeated unaccepted nudges.
+- Markets (`MINDME_MARKETS_ENABLED`, default off; see [the runtime contract](docs/markets.md)):
+  watchlist symbols, alert levels and rule state are personal content. Keep them only in
+  `system/mindme/markets-*.json`, never in logs, spans, docs or fixtures (tests use synthetic
+  `TEST*` symbols). The maths stays deterministic in `markets_rules.py`; the model never
+  computes or phrases market figures. Information only: no trade advice, broker API or
+  orders. The EODHD key is a Key Vault reference and travels in a query string, so never
+  log a market URL or an `httpx` error message. Mornings stay calm: one note only when a
+  rule fires, with its state saved only after delivery. No new timer.
 
 ## What this repo is NOT
 
