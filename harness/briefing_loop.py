@@ -163,7 +163,8 @@ class BriefingLoop:
 
             self.store.update(save)
 
-    def deliver(self, today: date, sections: list[str]) -> None:
+    def deliver(self, today: date, sections: list[str]) -> str | None:
+        """Deliver today's overview. Returns the text of the message this call sent or confirmed."""
         self.reconcile(today)
         context = self.context(today, sections)
         state = self.store.read()
@@ -173,8 +174,9 @@ class BriefingLoop:
             if delivery["status"] != "sending":
                 continue
             if delivery["date"] == today.isoformat() and delivery.get("revision") == context.get("revision"):
+                pending = delivery.get("text")
                 self._complete_delivery(identifier)
-                return
+                return pending
 
             def abandon(current: dict[str, Any]) -> None:
                 old = current["deliveries"][identifier]
@@ -292,8 +294,9 @@ class BriefingLoop:
             return True
 
         if not self.store.update(prepare):
-            return
+            return text  # this exact text was already sent today
         self._complete_delivery(delivery_id)
+        return text
 
     def _complete_delivery(self, delivery_id: str) -> None:
         state = self.store.read()

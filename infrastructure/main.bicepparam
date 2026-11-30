@@ -40,6 +40,11 @@ param knowledgeModelDeployment = 'gpt-6-luna'
 // Daily mindVault review approved 2026-09-14; no work-vault scheduling.
 param dailyEvolveEnabled = true
 
+// Markets brief and price alerts, build approved 2026-11-29. Off until the
+// markets-eod-api-key secret exists and the owner enables it (docs/markets.md).
+// Set this to true here once it is live: a rebuild replaces all app settings.
+param marketsEnabled = false
+
 // Hard Rule 2 single-user allowlist. Read from local env var so the value
 // never lives in source. Set TELEGRAM_ALLOWED_CHAT_ID in .env or the
 // session shell before running `az deployment group create -p main.bicepparam`.

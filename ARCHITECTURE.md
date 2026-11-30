@@ -40,7 +40,8 @@ mindMe owns the single Telegram webhook (a bot has only one) and forwards captur
 memex, the separate capture engine. State lives in one private blob container
 (`personal-os`, in the data storage account): the markdown mirror of the vault plus small
 JSON ledgers under `system/mindme/` (briefing, daily-review and task-assist receipts,
-briefing preferences, the onboarding marker). Ledgers are updated with ETag
+briefing preferences, the onboarding marker, and the opt-in markets preferences, rule
+state and price copy). Ledgers are updated with ETag
 compare-and-swap writes.
 
 ## 2. Entry points
@@ -48,8 +49,8 @@ compare-and-swap writes.
 | Function | Trigger | Who may call it | Purpose |
 |---|---|---|---|
 | `telegram_webhook` | `POST /api/telegram_webhook` | Telegram, proven by the `X-Telegram-Bot-Api-Secret-Token` header; then only the allow-listed chat | Every update: commands, captures, voice notes, button taps |
-| `morning_briefing_timer` | `0 30 7 * * *` (UTC) | timer | The morning briefing; also the daily knowledge review when enabled |
-| `weekly_review_timer` | `0 0 18 * * 0` (Sunday, UTC) | timer | The weekly review (a plain nudge unless the action briefing is on) |
+| `morning_briefing_timer` | `0 30 7 * * *` (UTC) | timer | The morning briefing; also the daily knowledge review and the markets check when enabled |
+| `weekly_review_timer` | `0 0 18 * * 0` (Sunday, UTC) | timer | The weekly review (a plain nudge unless the action briefing is on), then the markets block when enabled |
 | `reaper_poll_timer` | `0 */30 * * * *` (UTC) | timer | Polls GitHub for finished Copilot-agent PRs and dispatches the existing reaper workflow ([github_reapers.py](harness/github_reapers.py)) |
 | `health` | `GET /api/health` | anonymous | Liveness probe only; it checks no dependency |
 | `task_site_root` | `GET /` | anonymous | Redirects to `/api/tasks` (on a legacy host after the canonical-domain cutover, to the canonical portal origin); serves no task data |
@@ -80,7 +81,9 @@ routing because its question may contain a URL.
    same reply handlers as typed text and, if none claims the transcript, saved as a text
    capture (see §6.2). If there is no transcript, the raw update is forwarded to memex, or,
    for a reply to a review, the owner is asked to retry.
-5. **Typed text, in this order.** `/knowledge` and `/topics`; `/review sources`,
+5. **Typed text, in this order.** The markets commands (`/markets`, `/alerts`, `/watch`,
+   `/unwatch`, `/alert`), which reply that markets are disabled while the flag is off;
+   `/knowledge` and `/topics`; `/review sources`,
    `/review`, `/review retry`; `/evolve`; task assist; task replies; review and proposal
    replies; knowledge replies; `/proposals`, `/memory`, `/briefing now|details`; `/dig`;
    capture intent (a `save:`, `note:`, `idea:`, `diary:`, `journal:` or `n:` prefix, a
@@ -140,6 +143,14 @@ routing because its question may contain a URL.
 | [dashboard_service.py](harness/dashboard_service.py), [dashboard_sources.py](harness/dashboard_sources.py), [closure_scan.py](harness/closure_scan.py) | Owner dashboard reads and bounded mutations, display-only projections, content-free closure checks |
 | [harness/web/](harness/web) | The static shell shipped with the Function package: `index.html`, `tasks.css`, `tasks.js`, `dashboard.js` |
 
+**Markets** (opt-in, `MINDME_MARKETS_ENABLED`; see [docs/markets.md](docs/markets.md))
+
+| Module | Role |
+|---|---|
+| [markets_data.py](harness/markets_data.py) | Public data adapters (EODHD end-of-day prices, ECB Data Portal, ECB calendar, Latvian Treasury offers) with the request injected; fixed error codes that never carry a URL or key |
+| [markets_rules.py](harness/markets_rules.py) | Deterministic maths: 52-week distance, weekly change, alert and dip-rule crossings with re-arming, bond-rate changes; the fixed morning note and weekly block |
+| [markets.py](harness/markets.py) | The private watchlist and alerts, rule state and a 12-hour price copy; the owner commands; the morning check, whose state is saved only after delivery, and the claimed weekly block |
+
 **Platform**
 
 | Module | Role |
@@ -171,9 +182,9 @@ These are enforced by tests where they can be. [AGENTS.md](AGENTS.md) has the fu
    `TELEGRAM_ALLOWED_CHAT_ID`; the task web checks the exact owner identity; tools need a
    Function key. Do not widen any of them.
 3. **Feature flags fail closed.** `MINDME_ACTION_BRIEFING_ENABLED`,
-   `MINDME_DAILY_EVOLVE_ENABLED`, `MINDME_TASKS_ENABLED` (needs the action briefing) and
-   `MINDME_ASSIST_ENABLED` (needs tasks) are off unless set to `true`. A feature that is
-   off must not run as a side effect of another change.
+   `MINDME_DAILY_EVOLVE_ENABLED`, `MINDME_TASKS_ENABLED` (needs the action briefing),
+   `MINDME_ASSIST_ENABLED` (needs tasks) and `MINDME_MARKETS_ENABLED` are off unless set
+   to `true`. A feature that is off must not run as a side effect of another change.
 4. **Effects are receipt-bound and replay-safe.** Telegram resends an update until it gets
    a 2xx, and timers can be retried, so claim the receipt first, perform the effect, then
    settle the receipt. An effect that may have happened but cannot be confirmed stays
@@ -201,12 +212,20 @@ These are enforced by tests where they can be. [AGENTS.md](AGENTS.md) has the fu
 `morning_briefing_timer` fires at 07:30 UTC.
 
 - With `MINDME_DAILY_EVOLVE_ENABLED` off it only calls `_deliver_morning_briefing()`.
-- With it on, the run is nested budgets: **270 s** for the run, **75 s** for the briefing,
+- With it on, the run is nested budgets: **285 s** for the run, **75 s** for the briefing,
   **170 s** (reserving 20 s) for the knowledge review, and a fresh **10 s** for each failure
-  notice, so a spent budget can still say so.
+  notice, so a spent budget can still say so. The run also holds the opt-in markets check
+  and its save (10 s each), so they never take time from the briefing or the review.
 - `_deliver_morning_briefing()` is the action briefing when
   `MINDME_ACTION_BRIEFING_ENABLED` is on (task and knowledge maintenance, then
   `BriefingLoop.deliver`), otherwise a companion call with a local fallback.
+- With `MINDME_MARKETS_ENABLED` and the `markets` section on, the timer first runs the
+  markets check (`_markets_morning`, its own 10 s budget, before the briefing's 75 s and
+  with failures swallowed and logged by type). A fired rule becomes one fixed **Markets**
+  note in either briefing, or in the action briefing's failure notice. After the briefing
+  block, `_markets_settle` saves the rule state, but only when a sent message contained
+  the note: `BriefingLoop.deliver` returns the text it sent, which can be an earlier
+  pending message.
 - The review makes up to three model attempts (`_generate_evolve_review`), each logged
   without text. A briefing that overruns its 75 s is reported in action-briefing mode with a
   notice that starts no action, and the review still gets its own turn. Any failure ends the
@@ -309,4 +328,5 @@ review line.
 | A model call retried | `model call failed attempt=` | `_create_response` |
 | Telegram keeps resending an update | `webhook rejected`, `capture forward rejected`, `capture forward failed`, `request failed error=`, `reply failed error=` | the matching `except` in `telegram_webhook` |
 | Reapers not dispatching | `reaper poll complete checked=` | [github_reapers.py](harness/github_reapers.py) |
+| Markets note or weekly block missing | `markets check`, `markets state not saved`, `weekly markets brief` | `_markets_morning`, `_deliver_weekly_markets`, [markets.py](harness/markets.py) |
 | A deploy returns 503 | the readiness script in [docs/deploy.md](docs/deploy.md) | `scripts/dev/check-deploy-readiness.ps1` |

@@ -44,6 +44,9 @@
     "MINDME_ASSIST_MODEL_PRICES_JSON": "{}",
     "MINDME_ASSIST_TRANSCRIPTION_EUR_PER_MINUTE": "0.006",
     "MINDME_ASSIST_MAX_OUTPUT_TOKENS": "2400",
+    "MINDME_MARKETS_ENABLED": "false",
+    "MINDME_MARKETS_EOD_API_KEY": "",
+    "MINDME_MARKETS_GLOBAL_PROXY": "",
     "BRIEFING_ENCRYPTION_KEY": "",
 
     "// --- dig (deep research Mode B)": "PAT with issues:write on mindVault; in prod use a Key Vault reference",

@@ -409,6 +409,11 @@ def proposal_allowed(proposal: dict[str, Any], state: dict[str, Any], today: dat
     return True
 
 
+def markets_block(note: str) -> str:
+    """The morning overview's markets block: a fixed heading and the escaped deterministic note."""
+    return "<b>Markets</b>\n" + escape(note)
+
+
 def render_briefing(
     plan: dict[str, Any], context: dict[str, Any], today: date,
 ) -> tuple[str, list[str]]:
@@ -470,6 +475,9 @@ def render_briefing(
         add("<b>I can help</b>\nOne suggestion follows. Its button names the action. Nothing starts until you approve.")
     else:
         add("No new approval requested. Existing decisions: /proposals")
+    if extras.get("markets"):
+        # A reached market rule follows the required blocks and comes before the optional ones.
+        add(markets_block(str(extras["markets"])))
     due = [item for item in due_tasks(context, today) if item.get("path") != plan.get("focus_path")]
     if due:
         rows = ["<b>Also due</b>"]

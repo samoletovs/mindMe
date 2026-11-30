@@ -112,7 +112,9 @@ Pick when motivated; doesn't affect the runtime architecture.
 
 `/briefing` in Telegram (owner chat only) picks which Personal OS slices reach
 the morning briefing: `focus`, `goals`, `week`, `journal`, `areas`, `vault`,
-`loops`, `weather`. `/briefing all` (or `reset`) restores everything, which is
+`loops`, `weather`. The opt-in `knowledge` and `markets` sections follow the same
+toggles; `markets` is hidden and refused while `MINDME_MARKETS_ENABLED` is off.
+`/briefing all` (or `reset`) restores everything, which is
 the default when no preference has been saved. `/briefing -<section>` /
 `+<section>` (e.g. `/briefing -weather`) toggles one section on or off without
 retyping the whole selection; plain section names (no `+`/`-`) still replace
@@ -168,6 +170,29 @@ standing scope and hard work/review limits; public research still requires its
 own approval. Closure needs owner verification and a canonical move with retained
 evidence/learning. Local implementation does not imply auth configuration,
 deployment or live acceptance; those gates are recorded separately.
+
+### Markets brief and price alerts (default-off)
+
+`MINDME_MARKETS_ENABLED` adds public market data to the existing timers; it adds no
+timer, model call or Azure resource. See [markets.md](markets.md).
+
+```
+morning_briefing_timer 07:30 UTC
+  └─ markets check (own 10 s, before the briefing's 75 s; never blocks the briefing)
+       ├─ EODHD end-of-day API: global proxy + alert symbols   (key: Key Vault reference)
+       ├─ Latvian Treasury savings bond offers                  (no key)
+       └─ rule fired → one deterministic "Markets" note in the briefing
+            → markets-state.json saved only after a sent message held the note
+weekly_review_timer Sunday 18:00 UTC (after the review, as its own message, in the time left)
+  └─ weekly block ← EODHD (12-hour private copy), ECB Data Portal, ECB calendar, Treasury
+Owner commands /watch /unwatch /alert /alerts /markets (allow-listed chat only)
+  └─ markets-prefs.json (ETag compare-and-swap)
+```
+
+Watchlist symbols, alert levels and rule state are personal content. They live only
+in `system/mindme/markets-prefs.json`, `markets-state.json` and `markets-cache.json`
+in the private container. The maths is deterministic code: the model never receives
+or phrases market figures. Nothing places an order or calls a broker.
 
 ## 4. Security model
 
@@ -284,6 +309,7 @@ timestamp.
 | `build_briefing_snapshot` | `dashboard.length`, `journal.length`, `areas.count` | dashboard text, journal text, area titles, goal titles |
 | `telegram.send` | `chat_id`, `message.length`, `http.status_code` | URL (contains bot token), message body |
 | `weather.fetch` | `location`, `http.status_code` | full response body |
+| `markets.fetch` | `markets.source` (`eod`, `ecb_rate`, `ecb_fx`, `ecb_calendar` or `lv_bonds`), `http.status_code`, `response.length` | URL (the EODHD URL holds its key), query parameters, symbol, price, alert level, response body |
 
 If you add a span, add a row here. If you can't justify each attribute under
 [AGENTS.md Hard Rule 1](../AGENTS.md), drop it.

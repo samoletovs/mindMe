@@ -27,7 +27,8 @@ checking as proof of factual correctness or knowledge acquisition.
 - The host timeout is five minutes for the combined timer workload, within the
   existing consumption plan. An HTTP caller can time out earlier; inspect retained
   state before retrying rather than inferring failure or success from that timeout.
-  Invocation-local elapsed budgets reserve cleanup time: 270 seconds for the timer,
+  Invocation-local elapsed budgets reserve cleanup time: 285 seconds for the timer
+  (which also holds the opt-in markets check and its save, 10 seconds each),
   75 for the original briefing, up to 170 for the independent review, and 180 for
   on-demand controls. Sources, model, publication and delivery have child limits.
   Two admitted SDK I/O workers and one separate outcome worker bound buffered

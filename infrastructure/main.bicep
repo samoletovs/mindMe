@@ -58,6 +58,12 @@ param knowledgeModelDeployment string = ''
 @description('Daily proposal-only mindVault knowledge review on the existing morning timer. Requires an existing model and the memex review writer.')
 param dailyEvolveEnabled bool = false
 
+@description('Opt-in markets brief and price alerts on the existing timers. Seed markets-eod-api-key (a free EODHD token) in Key Vault before enabling. See docs/markets.md.')
+param marketsEnabled bool = false
+
+@description('Optional EODHD symbol (TICKER.EXCHANGE) of the global equity proxy for the dip rule; empty uses the code default.')
+param marketsGlobalProxy string = ''
+
 @description('Tags applied to all resources.')
 param tags object = {
   project: 'mindMe'
@@ -432,6 +438,19 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'MEMEX_ACTION_URL'
           value: (actionBriefing.enabled || dailyEvolveEnabled) ? '@Microsoft.KeyVault(VaultName=${keyVaultName};SecretName=memex-action-url)' : ''
+        }
+        {
+          name: 'MINDME_MARKETS_ENABLED'
+          value: string(marketsEnabled)
+        }
+        // The EODHD token travels in a query string: it stays a Key Vault reference, never a literal.
+        {
+          name: 'MINDME_MARKETS_EOD_API_KEY'
+          value: marketsEnabled ? '@Microsoft.KeyVault(VaultName=${keyVaultName};SecretName=markets-eod-api-key)' : ''
+        }
+        {
+          name: 'MINDME_MARKETS_GLOBAL_PROXY'
+          value: marketsGlobalProxy
         }
         {
           name: 'BRIEFING_ENCRYPTION_KEY'

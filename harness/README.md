@@ -9,8 +9,8 @@ mindMe. Replaces the long-poll `scripts/dev/telegram_bridge.py` in production.
 |---|---|---|
 | HTTP GET `/` | `task_site_root` | Root-only 302 redirect to `/api/tasks`; no configuration reads, cookies or task data. |
 | HTTP POST `/api/telegram_webhook` | `telegram_webhook` | Telegram update receiver. Verifies `X-Telegram-Bot-Api-Secret-Token`. Enforces allowlist. |
-| Timer `0 30 7 * * *` | `morning_briefing_timer` | Sends the daily briefing at 07:30 UTC. |
-| Timer `0 0 18 * * 0` | `weekly_review_timer` | Weekly-review nudge, Sunday 18:00 UTC. |
+| Timer `0 30 7 * * *` | `morning_briefing_timer` | Sends the daily briefing at 07:30 UTC. With markets enabled, it first checks the market rules and adds one note only when a rule fires. |
+| Timer `0 0 18 * * 0` | `weekly_review_timer` | Weekly-review nudge, Sunday 18:00 UTC. With markets enabled, the markets block follows as its own message. |
 | Timer `0 */30 * * * *` | `reaper_poll_timer` | Polls GitHub for finished Copilot-agent PRs in mindVault/familyVault and fires the existing reaper workflow via `workflow_dispatch`. Moves the reapers' idle polling off metered GitHub Actions minutes. See [github_reapers.py](github_reapers.py). |
 | HTTP GET `/api/health` | `health` | Uptime probe. |
 | HTTP `/api/tasks` and `/api/tasks/*` | `task_web_root`, `task_web_route` | Default-off single-owner task shell and Microsoft-authenticated BFF. Data/actions independently enforce exact owner authorization and CSRF; existing tool/webhook auth is unchanged. |
@@ -94,6 +94,7 @@ references in App Settings:
 - `telegram-webhook-secret` — random string passed to Telegram `setWebhook`.
 - `dig-github-token` — PAT (issues:write on mindVault) for the `/dig` front door.
 - `reaper-github-token` — fine-grained PAT with **Actions R/W + Pull requests R + Contents R on both mindVault and familyVault**, used by `reaper_poll_timer`. Falls back to `dig-github-token` (mindVault only) if unset.
+- `markets-eod-api-key` — optional free EODHD token for the default-off markets feature, referenced by `MINDME_MARKETS_EOD_API_KEY` ([docs/markets.md](../docs/markets.md)). It travels in a query string, so market URLs and `httpx` error messages are never logged.
 The user-assigned managed identity (`id-mindme`) has `Key Vault Secrets User`.
 
 Personal OS markdown is read directly from the private `personal-os/` blob

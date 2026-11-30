@@ -20,6 +20,7 @@ A single-user Telegram companion for a [Personal OS (mindVault)](https://github.
 | **Briefing customization** | `/briefing [sections]` | Telegram slash command → `system/mindme/briefing-prefs.json` in `personal-os/` |
 | **Vault questions** | Ordinary conversation | Foundry can list recent research/notes/ideas/wiki files and read one allowed markdown file |
 | **Deep research** | `/dig <question>` | Creates a research issue in mindVault; downstream Copilot workflows produce the report |
+| **Markets brief and price alerts** (opt-in, `MINDME_MARKETS_ENABLED`) | Sunday 18:00 UTC after the weekly review; one morning note only when a rule fires; `/markets`, `/alerts`, `/watch`, `/unwatch`, `/alert` | ECB deposit rate and next decision, EUR/USD, Latvian savings bond offers, the S&P 500, a global UCITS ETF and your watchlist. Dip-rule, bond-rate and price-alert notes. Information only, never orders. See [docs/markets.md](docs/markets.md) |
 | **Workflow housekeeping** | Every 30 minutes | Dispatches vault reaper workflows when candidate work exists |
 
 Ordinary companion conversation remains **single-turn**: it does not remember the
@@ -115,6 +116,19 @@ guarded speech refresh without deleting the earlier note. Private/restricted or
 unavailable content cannot be promised. `/dig <question>` remains explicit deep
 research, even when its question contains a link; proposal-bound replies retain
 their decision/feedback behavior. As before, one message captures its first URL.
+
+### Markets brief and price alerts
+
+The default-off [markets capability](docs/markets.md) (`MINDME_MARKETS_ENABLED`) adds a
+weekly market block after the Sunday review and, on the rare morning when a rule fires,
+one **Markets** note in the briefing: the dip rule level is reached (global stocks 15% or
+more below their 52-week high), a Latvian savings bond rate changed, or a price alert was
+reached. All maths is deterministic code on public end-of-day data; the model never sees
+or phrases a market figure. `/watch`, `/unwatch`, `/alert`, `/alerts` and `/markets`
+manage a private watchlist and alerts, which stay in the private container. Turn the
+section on with `/briefing +markets`. It is information only: no trade advice, broker
+connection or order execution. Prices need a free EODHD key in Key Vault; the ECB and
+Treasury sources need none. No timer, model call or Azure resource is added.
 
 ## Opt-in action briefing
 
