@@ -8,6 +8,25 @@ A single-user Telegram companion for a [Personal OS (mindVault)](https://github.
 
 ---
 
+## Solution flow
+
+In the standard morning briefing, mindMe uses the enabled sections. It checks
+mirror freshness when a non-weather section needs it. The timer runs without the laptop.
+
+```mermaid
+flowchart TD
+    Timer["Morning timer"] --> Sections["Read preferences; check freshness if needed"]
+    Sections --> Agent["Ask the companion for the selected sections"]
+    Agent -->|Ready| Send["Send the briefing to the authorized Telegram chat"]
+    Agent -->|Generation unavailable| Fallback["Compose without the model"]
+    Fallback -->|Composed, even if no updates| Send
+    Fallback -->|Context or preferences could not be loaded| Notice["Send an explicit unavailable notice"]
+```
+
+Follow the [timer and delivery branches](harness/function_app.py) and the
+[private context data flow](docs/architecture.md#2-data-flow). No personal
+records are needed to explain the flow.
+
 ## What it does now
 
 | Capability | Trigger | Channel |

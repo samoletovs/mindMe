@@ -3,6 +3,12 @@
 > Read this before editing. This repo has strict boundaries that protect personal data.
 > For how the code is organised (entry points, webhook routing, modules, worked examples), read [ARCHITECTURE.md](ARCHITECTURE.md).
 
+## Diagram maintenance
+
+Update the [solution flow](README.md#solution-flow) in the same PR when a depicted
+trigger, decision, handoff, store or outcome changes. Check its source links and
+preview the diagram. An internal refactor that changes neither needs no redraw.
+
 ## What this repo is
 
 `mindMe` is a personal AI agent for a single user. It is **not** a generic assistant template. It assumes:
