@@ -236,6 +236,17 @@ Roll back the web step with `MINDME_IDEA_WEB_SEARCH=false`. The rest rolls back 
 publishing the previous revision; it ignores the new saved idea fields, which expire
 with their 14-day records.
 
+**Deployed** 2026-12-13 14:36 UTC from `0b560b5` (#61) with
+`func azure functionapp publish func-mindme-ymcptc --python` (12 functions). Before the
+publish, `check-deploy-readiness.ps1` returned READY, the Key Vault checks passed, and
+the `Tests` run for that commit passed. `MINDME_IDEA_WEB_SEARCH=true` was set right after
+the publish. The `idea` label was created in mindVault before the publish. Afterwards `/api/health` returned 200,
+Telegram `getWebhookInfo` showed no pending updates and no error, and App Insights showed
+0 errors and 0 exceptions since 14:30 UTC. The `companion` agent (version 8) already had
+the ASD-STE100 instructions, identical to `create_agent.py`, so it was not registered
+again. Today's idea had already been sent in the old format. The first new card and
+morning overview are due on 2026-12-14 at 07:30 UTC.
+
 ## Verified action-briefing release: 2026-09-13
 
 - memex [PR #3](https://github.com/samoletovs/memex/pull/3) merged as `0c9730f`;
