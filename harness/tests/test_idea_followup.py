@@ -157,7 +157,7 @@ def test_an_uncertain_delivery_is_sent_again_from_the_saved_brief_without_paying
 def test_a_question_that_copies_private_text_is_not_searched(idea):
     # Saved by an earlier version: the check runs again before each search.
     idea.store.state["deliveries"][KEY]["cards"]["F1"]["research_question"] = (
-        "Why did both the model and the procedure change?"
+        "How often has the operating procedure changed at other labs?"
     )
     idea.follow.brief.return_value = {**BRIEF, "practices": [{"text": "Teams change one thing.", "source": 0}]}
     idea.follow.more(KEY, "F1", TODAY)

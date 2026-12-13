@@ -247,8 +247,8 @@ flowchart TD
     Read --> Model["Model: up to three candidates with an honest value"]
     Model --> Gate{"Best new idea with value 4 of 5 or more, and about real work?"}
     Gate -->|No| Quiet["Send nothing today"]
-    Gate -->|Yes| Card["Idea card: headline, why it helps you, first step, note links"]
-    Card -->|Tell me more| Brief["Web search for one public question, then a short brief"]
+    Gate -->|Yes| Card["Idea card: headline, why it helps you, first step, note links, the web question"]
+    Card -->|Tell me more| Brief["Web search for that one public question, then a short brief"]
     Card -->|Already know / Not useful| Learn["Save feedback for the next ideas"]
     Brief -->|Create GitHub issue| Issue["mindVault issue with label idea, for laptop work"]
 ```

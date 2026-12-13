@@ -121,8 +121,9 @@ SDK telemetry regression alongside any tracing changes.
   (`idea_followup.py`) is an explicit owner request: at most one web search for the
   idea's vetted public question (`MINDME_IDEA_WEB_SEARCH`), then a private brief.
   Never pass note text, tasks or idea wording to `web_search`; `research_question`
-  rejects private words and names, numbers or word runs copied from tasks, goals or
-  notes, at card time and again before the search. `evolve1|issue` opens
+  rejects private words, copied word runs, and names or numbers from the owner's
+  tasks, goals or feedback, at card time and again before the search. The card shows
+  the exact question before the tap. `evolve1|issue` opens
   one `idea`-labelled issue from that brief, found again by its hidden marker after an
   uncertain write. Both are idempotent per idea and bounded (five paid attempts a day,
   failed ones included). A brief is saved before it is sent, so an unconfirmed delivery

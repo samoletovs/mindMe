@@ -59,14 +59,20 @@ _META = re.compile(
 )
 _STEP_PREFIX = re.compile(r"(?i)^\s*(?:proposal|next step|first step)\s*:\s*")
 _TEST_TASK = re.compile(r"(?i)\b(?:synthetic|fictional|smoke test|acceptance test)\b")
-_WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
-_YEAR = re.compile(r"(?:19|20)\d\d")
+_WORD = re.compile(r"[^\W_]+(?:[-/.'\u2019][^\W_]+)*")
 # Copying this many words in a row from the owner's text is copying, not a shared topic.
 COPIED_WORDS = 4
+# Words that a copied run does not count, so generic phrases such as "the best way to"
+# are not copying. Numbers of 1 or 2 digits count as common words too.
 _COMMON = frozenset(
-    "a an and any are as at be by can could do does for from has have how i if in into is it "
-    "its of on or should so than that the their them then there these they this to was what "
-    "when where which who why will with would you your".split()
+    "a about after all also an and any are as at be been before best better between both but "
+    "by can could did do does doing done each every few for from get gets good had has have "
+    "help helps how i if in into is it its just keep kind know like make makes many may more "
+    "most much need needs new no not of on one only or other others out over people person "
+    "plan should simple small so some start such team teams than that the their them then "
+    "there these they thing things this those through time to too two up use used uses using "
+    "very want was way ways we well were what when where which who why will with without work "
+    "works would you your".split()
 )
 
 
@@ -241,41 +247,61 @@ def _folded(text: str) -> list[str]:
 
 
 def _runs(words: list[str]) -> set[tuple[str, ...]]:
-    """Runs of COPIED_WORDS words; a run of only common words copies nothing."""
+    """Runs of COPIED_WORDS words with at most one common word; others copy nothing."""
+    def uncommon(word: str) -> bool:
+        return word not in _COMMON and not (word.isdigit() and len(word) <= 2)
+
     return {
         tuple(words[index:index + COPIED_WORDS])
         for index in range(len(words) - COPIED_WORDS + 1)
-        if sum(word not in _COMMON for word in words[index:index + COPIED_WORDS]) >= 2
+        if sum(map(uncommon, words[index:index + COPIED_WORDS])) >= COPIED_WORDS - 1
     }
 
 
-def _names_and_numbers(text: str) -> set[str]:
-    """Probable names (2 or more capitalized words in a row) and numbers other than years.
+def _names_and_numbers(text: str) -> tuple[set[str], set[str]]:
+    """Probable names (2 or more capitalized words in a row) and numbers of 3 or more digits.
 
     Every part of a capitalized run counts, so "How Alex Example" still yields "alex example".
+    Years count as numbers: "2000 EUR" is an amount, not a year.
     """
-    found: set[str] = set()
+    names: set[str] = set()
+    numbers: set[str] = set()
     run: list[str] = []
     for word in [*_WORD.findall(text), ""]:
         if word[:1].isupper():
             run.append(word.casefold())
             continue
-        found.update(
+        names.update(
             " ".join(run[start:end])
             for start in range(len(run)) for end in range(start + 2, len(run) + 1)
         )
         run = []
-        if any(char.isdigit() for char in word) and not _YEAR.fullmatch(word):
-            found.add(word.casefold())
-    return found
+        if sum(char.isdigit() for char in word) >= 3:
+            numbers.add(word.casefold())
+    return names, numbers
+
+
+def _texts(*values: object) -> list[str]:
+    return [value for value in values if isinstance(value, str) and value.strip()]
+
+
+def _corpus(texts: list[str]) -> str:
+    return " " + " | ".join(" ".join(_folded(text)) for text in texts) + " "
 
 
 def research_question(value: object, packet: dict[str, Any]) -> str:
     """The idea's web question if it is public, otherwise "".
 
-    Web search can process the question outside the Azure compliance boundary, so it
-    must not describe the owner: no private words, and no names, numbers, task titles or
-    word runs copied from the owner's tasks, goals or notes. A shared topic word is fine.
+    Web search can process the question outside the Azure compliance boundary. The card
+    shows the question before the owner taps Tell me more, and these checks first remove
+    what is clearly private:
+    - a private word (the rule for other model-written public questions);
+    - 4 words in a row copied from the owner's tasks, goals, feedback, earlier ideas or notes;
+    - a whole open task title of 3 or more words;
+    - a number of 3 or more digits from the owner's tasks, goals or feedback;
+    - a name from those texts, unless the notes also use it: then it is a tool or topic.
+    A shared topic word is fine. A one-word name looks like a tool name, so the owner
+    decides on those when the card shows the question.
     """
     if not isinstance(value, str) or not value.strip():
         return ""
@@ -283,29 +309,33 @@ def research_question(value: object, packet: dict[str, Any]) -> str:
         text = public_knowledge_question(value.strip())
     except (KnowledgeError, PlanError):
         return ""
-    private: list[str] = []
-    titles: list[str] = []
-    for task in packet.get("open_tasks") or []:
-        titles.append(task.get("title") or "")
-        private += [task.get("title") or "", task.get("next_action") or ""]
-    for goal in packet.get("focus") or []:
-        private += [goal.get("title") or "", goal.get("text") or ""]
-    for source in packet.get("sources") or []:
-        private += [source.get("title") or "", *(source.get("quotes") or {}).values()]
+    tasks = [task for task in packet.get("open_tasks") or [] if isinstance(task, dict)]
+    earlier = [item for item in packet.get("previous_findings") or [] if isinstance(item, dict)]
+    personal = _texts(
+        *(part for task in tasks for part in (task.get("title"), task.get("next_action"))),
+        *(part for goal in packet.get("focus") or [] for part in (goal.get("title"), goal.get("text"))),
+        *((item.get("feedback") or {}).get("text") for item in earlier),
+    )
+    notes = _texts(
+        *(part for source in packet.get("sources") or []
+          for part in (source.get("title"), *(source.get("quotes") or {}).values())),
+        *(item.get("statement") for item in earlier),
+    )
     words = _folded(text)
-    joined = " " + " ".join(words) + " "
-    runs = _runs(words)
-    folded_private = " " + " | ".join(" ".join(_folded(item)) for item in private) + " "
-    if any(
-        len(title_words := _folded(title)) >= 3 and f" {' '.join(title_words)} " in joined
-        for title in titles
-    ):
-        return ""
-    if any(runs & _runs(_folded(item)) for item in private):
-        return ""
-    for token in _names_and_numbers(text):
-        if f" {token} " in folded_private:
+    joined = f" {' '.join(words)} "
+    for task in tasks:
+        title = _folded(task.get("title") or "")
+        if len(title) >= 3 and f" {' '.join(title)} " in joined:
             return ""
+    runs = _runs(words)
+    if any(runs & _runs(_folded(item)) for item in personal + notes):
+        return ""
+    names, numbers = _names_and_numbers(text)
+    personal_text, note_text = _corpus(personal), _corpus(notes)
+    if any(f" {number} " in personal_text for number in numbers):
+        return ""
+    if any(f" {name} " in personal_text and f" {name} " not in note_text for name in names):
+        return ""
     return text
 
 
@@ -440,7 +470,7 @@ def note_links(finding: dict[str, Any], sources: dict[str, Any]) -> list[str]:
 
 def idea_card(
     finding: dict[str, Any], proposal: dict[str, Any], card: dict[str, Any] | None,
-    sources: dict[str, Any],
+    sources: dict[str, Any], *, web_search: bool = False,
 ) -> str:
     title = card["title"] if card else LEGACY_TITLES.get(finding["kind"], "Idea")
     lines = [f"\U0001f4a1 <b>{escape(title)}</b>", "", escape(card["idea"] if card else finding["statement"])]
@@ -448,14 +478,19 @@ def idea_card(
         lines += ["", f"<b>Why it helps you:</b> {escape(card['why'])}"]
     lines += ["", f"<b>First step:</b> {escape(proposal['next_step'])}"]
     links = note_links(finding, sources)
-    if links:
-        lines += ["", "<i>From your notes:</i> " + " \u00b7 ".join(links)]
+    footer = ["<i>From your notes:</i> " + " \u00b7 ".join(links)] if links else []
+    question = (card or {}).get("research_question") if web_search else ""
+    if question:
+        # Shown before the tap, so the owner sees exactly what would leave mindMe.
+        footer.append(f"<i>Tell me more searches the web for \u201c{escape(question)}\u201d.</i>")
+    if footer:
+        lines += ["", *footer]
     return "\n".join(lines)
 
 
 def telegram_parts(
     review: dict[str, Any], receipt: dict[str, Any], packet: dict[str, Any],
-    cards: dict[str, Any] | None = None,
+    cards: dict[str, Any] | None = None, *, web_search: bool = False,
 ) -> list[dict[str, Any]]:
     """One HTML card for each idea. A quiet day sends nothing.
 
@@ -465,7 +500,9 @@ def telegram_parts(
     proposals = {proposal["finding"]: proposal for proposal in review["proposals"]}
     parts: list[dict[str, Any]] = []
     for finding in review["findings"]:
-        text = idea_card(finding, proposals[finding["id"]], (cards or {}).get(finding["id"]), sources)
+        text = idea_card(
+            finding, proposals[finding["id"]], (cards or {}).get(finding["id"]), sources, web_search=web_search,
+        )
         if units(text) > 3900:
             raise EvolveError("telegram_review_capacity")
         parts.append({

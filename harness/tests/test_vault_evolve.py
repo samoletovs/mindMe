@@ -204,26 +204,50 @@ def test_a_private_research_question_is_dropped_but_the_idea_stays():
 @pytest.mark.parametrize(("question", "public"), [
     ("How do teams design a pilot that changes one variable?", True),
     ("What changed in the 2026 rules for timber sheds in the European Union?", True),
+    # Generic phrases and numbers of 1 or 2 digits are not copying.
+    ("What is the best way to cut cloud costs for a hobby project?", True),
+    ("How do people use the 2-minute rule for small tasks?", True),
+    # A goal's topic is what a useful question is about.
+    ("How do runners train for a 10 km race?", True),
     ("How should I ask my landlord to lower the rent?", False),
     ("How can a repository track client renewal deadlines?", False),
     # Four words in a row from a note quote.
-    ("Why did both the model and the procedure change?", False),
+    ("How often has the operating procedure changed at other labs?", False),
     # A whole open task title.
     ("Which permits does a person need to build the garden shed?", False),
-    # A name and a number from an open task.
+    # A name and numbers from an open task, the year-shaped amount included.
     ("How do tenants ask Alex Example for a lower rent?", False),
     ("Is 1450 a fair price for timber?", False),
+    ("Is 2000 EUR a normal deposit for a storage unit?", False),
+    # A name from the owner's feedback on an earlier idea.
+    ("How did Robin Sample run the office pilot?", False),
 ])
 def test_the_web_question_never_repeats_private_words_names_numbers_or_task_text(question, public):
     data = context()
     data["open_tasks"] = [
         {"title": "Build the garden shed", "next_action": "Pay 1450 for the timber."},
         {"title": "Call Alex Example about the rent", "next_action": "Ask for a new contract."},
+        {"title": "Rent a storage unit", "next_action": "Offer 2000 EUR for the deposit within 2 days."},
     ]
+    data["goals"] = [{"title": "Health", "text": "Run a 10 km race in spring."}]
     packet = evidence_packet(data, [])
+    packet["previous_findings"] = [{
+        "signature": "a" * 64, "statement": "Run a smaller pilot first.",
+        "feedback": {"text": "We tried this with Robin Sample at the office."},
+    }]
     assert research_question(question, packet) == (question if public else "")
     _, cards = complete_review_with_cards({"findings": [idea(research_question=question)]}, packet)
     assert cards["F1"]["research_question"] == (question if public else "")
+
+
+def test_a_tool_name_from_a_task_is_searched_only_when_the_notes_use_it():
+    # Notes name tools and methods; a name that only the owner's tasks use may be a person.
+    question = "How do people schedule backups with GitHub Actions?"
+    data = context()
+    data["open_tasks"] = [{"title": "Move backups to GitHub Actions", "next_action": "Copy the backup script."}]
+    assert research_question(question, evidence_packet(data, [])) == ""
+    data["sources"][0]["evidence_text"] += "\nGitHub Actions can run the nightly backup."
+    assert research_question(question, evidence_packet(data, [])) == question
 
 
 def test_proposal_prefix_from_old_prompts_is_not_shown_as_the_first_step():
@@ -303,6 +327,20 @@ def test_card_is_short_html_with_named_note_links_and_a_next_step_button():
     assert len(text.split()) <= 90
 
 
+def test_the_card_shows_the_exact_web_question_only_when_search_is_on():
+    packet = evidence_packet(context(), [])
+    review, cards = complete_review_with_cards(generated(), packet)
+    receipt = {"status": "submitted", "pr_url": "https://github.com/example/mindVault/pull/2"}
+    assert "searches the web" not in visible(telegram_parts(review, receipt, packet, cards)[0]["text"])
+    shown = visible(telegram_parts(review, receipt, packet, cards, web_search=True)[0]["text"])
+    assert shown.endswith(
+        "From your notes: Pilot evidence\n"
+        "Tell me more searches the web for \u201cHow do teams design a pilot that changes one variable?\u201d."
+    )
+    cards["F1"]["research_question"] = ""
+    assert "searches the web" not in visible(telegram_parts(review, receipt, packet, cards, web_search=True)[0]["text"])
+
+
 def test_untrusted_idea_text_is_escaped_not_markup():
     packet = evidence_packet(context(), [])
     review, cards = complete_review_with_cards(
@@ -375,6 +413,15 @@ def test_html_cards_use_the_html_sender_and_old_plain_parts_do_not(system):
     loop.clock = lambda: datetime(2026, 9, 15, 7, 30, tzinfo=timezone.utc)
     loop.run(date(2026, 9, 15))
     assert sends == [("Old plain card", None)]
+
+
+def test_the_loop_shows_the_web_question_when_search_is_on(system):
+    loop, _, _, _, _, _ = system
+    html = []
+    loop.send_html = lambda text, keyboard: html.append(text) or 500
+    loop.web_search = True
+    loop.run(TODAY)
+    assert "Tell me more searches the web for \u201cHow do teams design" in html[0]
 
 
 def test_a_quiet_day_sends_nothing_and_is_complete(system):

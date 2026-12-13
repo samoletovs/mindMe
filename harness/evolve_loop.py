@@ -29,6 +29,7 @@ class DailyEvolve(ReviewFeedback):
         revision: Callable[[str], str | None],
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
         send_html: Callable[[str, list[list[dict[str, str]]] | None], int] | None = None,
+        web_search: bool = False,
     ) -> None:
         super().__init__(store=store, revision=revision, clock=clock)
         self.sources = sources
@@ -36,6 +37,8 @@ class DailyEvolve(ReviewFeedback):
         self.publish = publish
         self.send = send
         self.send_html = send_html or (lambda text, keyboard: self.send(text, keyboard))
+        # Cards show the web question only when Tell me more would search the web.
+        self.web_search = web_search
 
     def _reconcile_sources(self, context: dict[str, Any]) -> None:
         inventory = context.get("inventory_paths")
@@ -150,7 +153,9 @@ class DailyEvolve(ReviewFeedback):
                 )
             }))
         if record["phase"] == "canonical":
-            parts = telegram_parts(record["review"], record["receipt"], record["packet"], record.get("cards"))
+            parts = telegram_parts(
+                record["review"], record["receipt"], record["packet"], record.get("cards"), web_search=self.web_search,
+            )
             record.update(parts=parts, phase="delivering")
             save(lambda current, state: current.update(parts=parts, phase="delivering"))
         if record["phase"] == "prepared":
@@ -167,7 +172,9 @@ class DailyEvolve(ReviewFeedback):
                 raise EvolveError("review_publication_rejected")
             if receipt.get("status") not in {"submitted", "merged", "no_action"}:
                 raise EvolveError("review_publication_unconfirmed")
-            parts = telegram_parts(record["review"], receipt, record["packet"], record.get("cards"))
+            parts = telegram_parts(
+                record["review"], receipt, record["packet"], record.get("cards"), web_search=self.web_search,
+            )
             record.update(receipt=receipt, parts=parts, phase="delivering")
             save(lambda current, state: current.update(receipt=receipt, parts=parts, phase="delivering"))
         if record["phase"] != "delivering":

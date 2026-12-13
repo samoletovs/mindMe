@@ -551,6 +551,7 @@ def _evolve_loop() -> DailyEvolve:
         revision=lambda path: read_source_revision(
             client, token=token, repo=repo, path=path, include_evidence=True,
         ),
+        web_search=_idea_web_search_enabled(),
     )
 
 

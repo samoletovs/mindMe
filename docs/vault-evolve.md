@@ -129,7 +129,7 @@ each, because the owner asked for this flow on 2026-12-13:
 
 ```mermaid
 flowchart TD
-    Card["Idea card: headline, why it helps you, first step"] -->|Tell me more| Claim{"Claim for this idea; 5 a day"}
+    Card["Idea card: headline, why it helps you, first step, web question"] -->|Tell me more| Claim{"Claim for this idea; 5 a day"}
     Card -->|Already know / Not useful| Feedback["Save feedback; remove the buttons"]
     Claim -->|Already sent or busy| Toast["Short notice only"]
     Claim -->|Claimed| Web["Web search for the one public question (optional)"]
@@ -145,21 +145,30 @@ flowchart TD
   `MINDME_IDEA_WEB_SEARCH=true`, it sends only the idea's public research question to
   the Responses API `web_search` tool (`tool_choice=required`). Web IQ can process the
   query outside the Azure compliance boundary, so nothing else is sent: no note text,
-  task or idea wording. The question is checked when the idea is made and again before
-  the search (`research_question` in `vault_evolve.py`). It is not searched when it:
+  task or idea wording. The card shows the exact question before the tap ("Tell me
+  more searches the web for …"), so nothing leaves mindMe that the owner did not see.
+  The question is checked when the idea is made and again before the search
+  (`research_question` in `vault_evolve.py`). It is not searched when it:
   - contains a private word (`public_knowledge_question`, the rule for other
     model-written public questions: my, our, client, employer, household, personal,
     private, repository, mindVault, salary, medical, an email address or a secret), or
-  - copies 4 words in a row from an open task, a goal or a note, or a whole task title
-    of 3 or more words, or
-  - repeats a name (2 or more capitalized words in a row) or a number (other than a
-    year) that is in those texts.
+  - copies 4 words in a row, with at most one common word, from an open task, a goal,
+    the owner's feedback, an earlier idea or a note, or contains a whole task title of
+    3 or more words, or
+  - repeats a number of 3 or more digits (years too: "2000 EUR" is an amount) from the
+    owner's tasks, goals or feedback, or
+  - repeats a name (2 or more capitalized words in a row) from those texts that the
+    notes do not use. A name that the notes also use is a tool or a topic, for
+    example "GitHub Actions".
 
-  A shared topic word is allowed. A second call without tools writes the brief from
-  the idea, the cited note quotes and that research, with strict JSON output. Each
-  practice can cite one returned web source by number. Links lose tracking parameters,
-  and a link with a credential-like parameter is dropped. The brief shows the exact
-  search text, or says that the web was not searched.
+  A shared topic word is allowed. A one-word name cannot be told from a tool name, so
+  the owner decides on it when the card shows the question. Before the search, the
+  stored record holds only the notes, so the second check uses the note rules. A
+  second call without tools writes the brief from the idea, the cited note quotes and
+  that research, with strict JSON output. Each practice can cite one returned web
+  source by number. Links lose tracking parameters, and a link with a credential-like
+  parameter is dropped. The brief shows the exact search text again, or says that the
+  web was not searched.
 - At most five paid attempts a day (web search plus model calls), failed ones included.
   The brief is saved before it is sent. A repeated tap, a reply or a Telegram retry
   never pays twice: if Telegram does not confirm the delivery, the next tap sends the
