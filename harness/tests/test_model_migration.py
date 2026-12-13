@@ -100,7 +100,8 @@ def _chat_body(monkeypatch, deployment):
 def test_luna_responses_paths_disable_reasoning_and_never_send_max_tokens(monkeypatch, name):
     call = _responses_body(monkeypatch, name, "gpt-6-luna")
     assert call["model"] == "gpt-6-luna"
-    assert call["reasoning"] == {"effort": "none"}
+    # The once-a-day idea is the only call allowed to reason a little (2026-12-13).
+    assert call["reasoning"] == {"effort": "low" if name == "evolve" else "none"}
     assert call["max_output_tokens"] <= 2800
     assert "max_tokens" not in call
     _assert_luna_sampling_is_safe(call)

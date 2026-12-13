@@ -32,6 +32,7 @@ records are needed to explain the flow.
 | Capability | Trigger | Channel |
 |---|---|---|
 | **Morning briefing** | Daily at **07:30 UTC** | Selected dashboard text, previous day's journal summary, vault counts, open ideas/tasks, optional weather |
+| **Daily idea** | After the morning briefing (`knowledge` section) | At most one idea that helps an open task or project, or nothing. **Tell me more** researches it; the details can become a GitHub issue. See [Daily idea](#daily-idea) |
 | **Quick capture** | `/note`, `/idea`, `/task`, `/diary`, capture prefixes, or a URL | Forwarded to **memex**, which owns storage and review; ordinary text is conversation, not capture |
 | **Voice capture** | Voice/audio message | Forwarded to memex; local transcription requires `AZURE_OPENAI_WHISPER_DEPLOYMENT` |
 | **Vault status / daily summary** | `/status`, `/summary` | Counts, focus, journal summary, and mirror-freshness warnings |
@@ -184,10 +185,37 @@ deterministic and is not restricted to the model's source budget.
 
 The action-enabled morning overview uses Telegram headings, named source links
 and no link previews. It is capped at 190 visible words and 3,200 UTF-16 units
-including HTML, with one focus and up to two other date-relevant tasks. A hard
-deadline within seven days takes priority over an old waiting review. The focus
-task is not repeated in the other-dates list; review dates are labelled separately
-from deadlines. Useful source updates and optional weather follow only when they fit.
+including HTML. Since 2026-12-13 it reads top to bottom like this:
+
+```text
+☀️ Sunday 13 December
+Riga: Cloudy, −2 °C (feels like −5 °C)
+
+🎯 Focus: Book the exam
+Pick a date in January and book it.
+Due Fri 18 Dec, in 5 days · Open task
+
+📅 Also due
+• Send the papers — Review was due 1 day ago
+
+📝 In your notes
+• December AI platform trends: it lists new agent controls.
+
+All tasks and notices: /briefing details
+```
+
+The focus is the most urgent task with a hard deadline within seven days, a task
+chosen for today, or a due review. A task that only waits for someone else is listed
+under **Also due**, never chosen as the focus. Without such a task, the model suggests
+one concrete action from an open task or confirmed goal, or the message says that
+nothing is due from you. Timing uses plain words ("in 5 days", "was due 2 days ago"),
+not abbreviations. Up to three other tasks with dates follow; the focus task is not
+repeated. Useful note updates follow only when they fit.
+
+Routine notices (an old personal snapshot, a partial source view) and approval
+explanations are not repeated every morning: they are in `/briefing details` and on
+the proposal card. Only a task list that could not load is named in the overview,
+because a short message could otherwise look like a quiet day.
 
 `/briefing details` reads the **current** source view without generating a plan,
 changing preferences, advancing delivery state or executing work. It exposes the
@@ -200,11 +228,34 @@ Out-of-date or undated personal snapshots are labelled and excluded from both
 recommendations and routine counts. This does not prevent recommendations based
 on current connected notes. No private snapshot is refreshed automatically.
 
-At most one separately bound action card follows. **Start research**, **Draft task**
+At most one separately bound action card follows, and only when the model expects
+the owner to approve it today. **Start research**, **Draft task**
 and **Select next step** say what approval does; selecting a step does not perform
 or complete it. The exact proposed action, rationale and scope are on the card.
 Research/task results remain submitted until verified. Nothing starts during
 briefing generation, and repeated approvals cannot start duplicate work.
+
+### Daily idea
+
+After the morning briefing, the daily review looks for **one** idea that helps an open
+task, a confirmed goal or an active project, using the owner's newest notes and notes
+whose file names match open tasks. It sends nothing when no idea is useful enough.
+
+```mermaid
+flowchart TD
+    Timer["Morning timer, after the briefing"] --> Read["Read new notes, notes that match open tasks, goals and open tasks"]
+    Read --> Model["Model: up to three candidates with an honest value"]
+    Model --> Gate{"Best new idea with value 4 of 5 or more, and about real work?"}
+    Gate -->|No| Quiet["Send nothing today"]
+    Gate -->|Yes| Card["Idea card: headline, why it helps you, first step, note links, the web question"]
+    Card -->|Tell me more| Brief["Web search for that one public question, then a short brief"]
+    Card -->|Already know / Not useful| Learn["Save feedback for the next ideas"]
+    Brief -->|Create GitHub issue| Issue["mindVault issue with label idea, for laptop work"]
+```
+
+The [runtime contract](docs/vault-evolve.md) explains the quality gates, the privacy
+boundary of the web search, the daily limits and how a repeated tap stays safe. Edit
+this diagram when a depicted step, choice or output changes.
 
 ### Weekly decisions, not a second status report
 

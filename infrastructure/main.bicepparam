@@ -40,6 +40,10 @@ param knowledgeModelDeployment = 'gpt-6-luna'
 // Daily mindVault review approved 2026-09-14; no work-vault scheduling.
 param dailyEvolveEnabled = true
 
+// Tell me more searches the web for the idea's public question only. Owner request
+// of 2026-12-13 ("you can check in internet"); verified on gpt-6-luna that day.
+param ideaWebSearchEnabled = true
+
 // Markets brief and price alerts, build approved 2026-11-29. Off until the
 // markets-eod-api-key secret exists and the owner enables it (docs/markets.md).
 // Set this to true here once it is live: a rebuild replaces all app settings.

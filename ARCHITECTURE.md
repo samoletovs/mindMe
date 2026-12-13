@@ -129,7 +129,8 @@ routing because its question may contain a URL.
 | [knowledge_state.py](harness/knowledge_state.py) | Concise, source-revision-bound continuity in the same private ledger |
 | [knowledge_plan.py](harness/knowledge_plan.py) | Bounded synthesis schema, evidence validation, source-linked presentation |
 | [knowledge_loop.py](harness/knowledge_loop.py) | Connected capture replies, governed continuity, read-only topic synthesis |
-| [evolve_loop.py](harness/evolve_loop.py), [evolve_feedback.py](harness/evolve_feedback.py), [vault_evolve.py](harness/vault_evolve.py) | The daily proposal-only review, its revision-aware feedback, and the shared receipt format |
+| [evolve_loop.py](harness/evolve_loop.py), [evolve_feedback.py](harness/evolve_feedback.py), [vault_evolve.py](harness/vault_evolve.py) | The daily idea (at most one, value-gated), its revision-aware feedback, and the shared receipt format |
+| [idea_followup.py](harness/idea_followup.py) | Tell me more (public web research, then a private brief) and Create GitHub issue, idempotent per idea |
 
 **Tasks, assistance and the web shell** (opt-in, `MINDME_TASKS_ENABLED`, `MINDME_ASSIST_ENABLED`)
 
@@ -325,6 +326,7 @@ review line.
 |---|---|---|
 | Morning message missing | `morning briefing incomplete`, `action briefing failed` | `morning_briefing_timer`, `_deliver_morning_briefing` |
 | Daily review failed | `daily review model call attempt=`, `daily review answer`, `daily knowledge review failed` | `_generate_evolve_review`, `parse_json_object`, [evolve_loop.py](harness/evolve_loop.py) |
+| Tell me more or Create GitHub issue failed | `idea research`, `idea brief model call`, `idea details failed`, `idea issue create`, `idea issue failed` | `_idea_more`, `_idea_issue`, [idea_followup.py](harness/idea_followup.py) |
 | A model call retried | `model call failed attempt=` | `_create_response` |
 | Telegram keeps resending an update | `webhook rejected`, `capture forward rejected`, `capture forward failed`, `request failed error=`, `reply failed error=` | the matching `except` in `telegram_webhook` |
 | Reapers not dispatching | `reaper poll complete checked=` | [github_reapers.py](harness/github_reapers.py) |

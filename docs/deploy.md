@@ -216,6 +216,26 @@ The markets brief and price alerts are implemented behind `MINDME_MARKETS_ENABLE
 It adds no timer, model call, Azure resource or paid plan. Roll back with
 `MINDME_MARKETS_ENABLED=false`; the private `markets-*.json` blobs remain until deleted.
 
+## Daily idea rollout
+
+The 2026-12-13 redesign of the daily review and the morning overview adds no timer,
+model deployment or Azure resource. It needs one new setting and one label:
+
+1. Run this file's [pre-deploy checklist](#pre-deploy-checklist).
+2. Create the label once: `gh label create idea --repo samoletovs/mindVault --description "Daily idea to investigate on a laptop"`.
+   No mindVault workflow acts on it; memex watches only pull requests.
+3. Publish `harness/` from the merged, clean checkout.
+4. Set `MINDME_IDEA_WEB_SEARCH=true` (Tell me more may search the web for the idea's
+   one public question) with `az functionapp config appsettings set`. Leave
+   `MINDME_IDEA_ISSUE_REPO` unset to use `DIG_REPO`. Only cards made after this step
+   show a web question, and only a shown question is ever searched.
+5. Check `/api/health`, then `/help` and `/evolve` in Telegram. The next morning,
+   check the overview and, if an idea is sent, Tell me more and Create GitHub issue.
+
+Roll back the web step with `MINDME_IDEA_WEB_SEARCH=false`. The rest rolls back by
+publishing the previous revision; it ignores the new saved idea fields, which expire
+with their 14-day records.
+
 ## Verified action-briefing release: 2026-09-13
 
 - memex [PR #3](https://github.com/samoletovs/memex/pull/3) merged as `0c9730f`;

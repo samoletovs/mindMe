@@ -15,7 +15,7 @@ from execution_budget import checkpoint
 from vault_evolve import EvolveError
 
 RETENTION_DAYS = 14
-SAVED = "Feedback saved for this review for up to 14 days. It will guide later reviews. No task, research or note edit was approved."
+SAVED = "Saved. I will use this to choose better ideas for 14 days. No work was started."
 
 
 class ReviewFeedback:
@@ -39,12 +39,19 @@ class ReviewFeedback:
                 raise EvolveError("review_feedback_conflict")
             if current:
                 parts = current.get("parts", [])
-                current["bindings"] = {
+                bindings = {
                     str(message_id): parts[index]["finding"]
                     for index, message_id in enumerate(current["message_ids"])
                     if index < len(parts) and parts[index].get("finding")
-                } or current.get("bindings", {})
-                for field in ("review", "packet", "parts", "feedback", "owner", "inflight"):
+                }
+                # A reply to the follow-up details is refused like a reply to the card.
+                bindings.update({
+                    str(follow_up["brief"]["message_id"]): finding
+                    for finding, follow_up in current.get("follow_ups", {}).items()
+                    if type((follow_up.get("brief") or {}).get("message_id")) is int
+                })
+                current["bindings"] = bindings or current.get("bindings", {})
+                for field in ("review", "packet", "parts", "feedback", "owner", "inflight", "cards", "follow_ups"):
                     current.pop(field, None)
                 current.update(phase="invalidated", status="failed", lease_until=0)
         self.store.update(remove)
@@ -160,27 +167,27 @@ class ReviewFeedback:
     def feedback(self, key: str, finding_id: str, text: str, today: date) -> str:
         record = self._live_record(key, today)
         if not record:
-            return "That review is unavailable or its evidence changed. No feedback or action was recorded."
+            return "This idea is no longer available because its notes changed or it is older than 14 days. Nothing was saved."
         finding = next((item for item in record["review"]["findings"] if item["id"] == finding_id), None)
         if not finding:
             raise EvolveError("invalid_finding_identifier")
         value = text.strip()
         if not value or len(value) > 280 or _SENSITIVE_CONTENT.search(value):
-            return "Use at most 280 non-sensitive characters for review feedback. Nothing was saved."
+            return "Use at most 280 non-sensitive characters for idea feedback. Nothing was saved."
         safe_text(value, 280)
         if value.casefold() == "why":
             return "\n\n".join([
-                "These quotes show what the sources say. They do not prove the interpretation is true.",
+                "These quotes show what your notes say. They do not prove that the idea will work.",
                 *[f"\u201c{item['quote']}\u201d" for item in finding["evidence"]],
             ])
-        if value.casefold() in {"yes", "approve", "do it", "research this", "create task"}:
-            return "No work was approved. Use /dig with a public research question, or /task with the exact task. Note edits still need review."
+        if value.casefold() in {"yes", "approve", "do it", "create task"}:
+            return "Feedback does not start work. Use Tell me more on the idea. Then you can make a GitHub issue."
         if value.casefold() == "later":
-            return "Use 'snooze YYYY-MM-DD' to choose when to reconsider this finding."
+            return "Use 'snooze YYYY-MM-DD' to choose when to see this idea again."
         try:
             self.save(record, finding_id, value, today)
         except EvolveError as error:
             if str(error) == "invalid_review_snooze":
-                return "Choose a future date within 14 days of this review. Use 'snooze YYYY-MM-DD'. The saved review expires after that."
+                return "Choose a future date within 14 days of this idea. Use 'snooze YYYY-MM-DD'. The saved idea expires after that."
             raise
         return SAVED

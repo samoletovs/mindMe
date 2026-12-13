@@ -120,20 +120,34 @@ def due_tasks(context: dict[str, Any], today: date) -> list[dict[str, Any]]:
     )
 
 
+def _days(count: int) -> str:
+    return f"{count} day" if count == 1 else f"{count} days"
+
+
+def _day_label(day: date) -> str:
+    return f"{day:%a} {day.day} {day:%b}"
+
+
 def task_timing(task: dict[str, Any], today: date) -> str:
+    """Plain timing words, no abbreviations such as '5d' (ASD-STE100)."""
     parts = []
-    for key, label in (("deadline", "Due"), ("review_on", "Review")):
-        if not task.get(key):
-            continue
-        day = date.fromisoformat(task[key])
+    if task.get("deadline"):
+        day = date.fromisoformat(task["deadline"])
         delta = (day - today).days
-        when = (
-            "today" if delta == 0 else "tomorrow" if delta == 1
-            else f"{-delta}d overdue" if delta < 0 else f"in {delta}d"
+        parts.append(
+            "Due today" if delta == 0 else "Due tomorrow" if delta == 1
+            else f"Due {_day_label(day)}, in {_days(delta)}" if delta > 1
+            else f"Was due {_day_label(day)}, {_days(-delta)} ago"
         )
-        parts.append(f"{label} {when} ({day.strftime('%d %b')})")
+    if task.get("review_on"):
+        day = date.fromisoformat(task["review_on"])
+        delta = (day - today).days
+        parts.append(
+            "Review today" if delta == 0 else f"Review on {_day_label(day)}" if delta > 0
+            else f"Review was due {_days(-delta)} ago"
+        )
     if task.get("focus_on") == today.isoformat():
-        parts.append("Selected for today")
+        parts.append("Chosen for today")
     if task.get("waiting_for"):
         parts.append("Waiting: " + task["waiting_for"])
     return " · ".join(parts)
@@ -321,7 +335,7 @@ def validate_plan(
     sources = {path: item for path, item in sources.items() if path in evidence_paths}
     focus = raw["focus"]
     if focus is None:
-        focus = "No evidence-backed focus recommendation today."
+        focus = "Nothing is due from you today. Choose one main task for today."
     elif (
         not isinstance(focus, dict) or set(focus) != {"path", "text"}
         or not isinstance(focus["path"], str) or focus["path"] not in sources
@@ -417,44 +431,44 @@ def markets_block(note: str) -> str:
 def render_briefing(
     plan: dict[str, Any], context: dict[str, Any], today: date,
 ) -> tuple[str, list[str]]:
-    """One small overview, never a silent truncation of the underlying task list."""
-    lines = [f"<b>Morning focus \u00b7 {today.strftime('%a %d %b')}</b>"]
-    footer = "<i>Full task text, source notices and context: /briefing details</i>"
-    delivered_paths: list[str] = []
-    notices: list[str] = []
+    """One small overview, never a silent truncation of the underlying task list.
+
+    Since 2026-12-13 the message leads with the date and weather, then one focus
+    with its next step. Routine source notices and approval explanations live in
+    /briefing details and on the proposal card, not in every morning message.
+    """
     extras = context.get("extras") or {}
-    freshness = extras.get("freshness") or {}
-    if freshness and freshness.get("status") != "current":
-        age = freshness.get("age_days")
-        status = f"{age} days old" if type(age) is int and age >= 0 else "unavailable or undated"
-        notices.append(f"Personal snapshot {status}. Its counts and journal are not used.")
-    if context.get("warnings"):
-        notices.append("Some source detail is missing or abbreviated. This is a partial view.")
-    if notices:
-        footer = "<i>" + "\n".join(notices) + "</i>\n" + footer
+    header = f"\u2600\ufe0f <b>{today:%A} {today.day} {today:%B}</b>"
+    weather = escape(str(extras["weather"])) if extras.get("weather") else ""
+    lines = [header + (f"\n{weather}" if weather and units(weather) <= 180 else "")]
+    footer = "<i>All tasks and notices: /briefing details</i>"
+    delivered_paths: list[str] = []
+    if (context.get("open_loops") or {}).get("status") not in {None, "available"}:
+        # Without the task list, a short message could look like a quiet day.
+        lines.append("\u26a0\ufe0f I could not load your tasks today. Tasks that are due can be missing here.")
     task = plan.get("focus_task")
     if task:
         title, _ = excerpt(task["title"], 140)
         if word_count(title) > 14:
-            title = "Selected task (full title in /briefing details)"
-        action = inline_text(task.get("next_action") or "Review the source task.")
+            title = "Chosen task (full title: /briefing details)"
+        action = inline_text(task.get("next_action") or "Open the task and choose its next step.")
         if units(action) > 650 or word_count(action) > 40:
-            action = "Open the task and review its next step. Full wording: /briefing details."
+            action = "Open the task and do its next step. Full wording: /briefing details."
         timing, _ = excerpt(task_timing(task, today), 230)
         if word_count(timing) > 20:
-            timing = escape(task_timing({**task, "waiting_for": ""}, today))
-            timing += ". Waiting details: /briefing details"
+            timing = escape(task_timing({**task, "waiting_for": ""}, today)) + ". Waiting details: /briefing details"
         source = github_link(task.get("url"), "Open task")
-        lines.append(f"<b>One focus</b>\n{title}\n{action}\n{timing}" + (f"\n{source}" if source else ""))
+        meta = " \u00b7 ".join(part for part in (f"<i>{timing}</i>" if timing else "", source) if part)
+        lines.append(f"\U0001f3af <b>Focus: {title}</b>\n{action}" + (f"\n{meta}" if meta else ""))
     else:
         focus, separator, url = plan["focus"].rpartition("\nSource: ")
         if not separator:
             focus, url = plan["focus"], ""
         body = inline_text(focus)
         if units(body) > 750 or word_count(body) > 60:
-            body = "Read the source before choosing a focus. The full recommendation does not fit here."
+            body = "Read the source before you choose a focus. The full suggestion does not fit here."
         source = github_link(url, "Read source")
-        lines.append(f"<b>One focus</b>\n{body}" + (f"\n{source}" if source else ""))
+        lines.append(f"\U0001f3af <b>Focus</b>\n{body}" + (f"\n{source}" if source else ""))
 
     def add(block: str) -> bool:
         candidate = "\n\n".join([*lines, block, footer])
@@ -466,46 +480,43 @@ def render_briefing(
     results = context.get("results", [])
     if results:
         link = github_link(results[0].get("url"), "View result")
+        noun = "result" if len(results) == 1 else "results"
         if not add(
-            f"<b>Results checked</b>\n{len(results)} approved result(s) verified."
+            f"\u2705 <b>Finished</b>\nI checked {len(results)} approved {noun}."
             + (f" {link}." if link else "") + " /proposals all"
         ):
             raise PlanError("morning_summary_too_long")
-    if plan.get("proposal"):
-        add("<b>I can help</b>\nOne suggestion follows. Its button names the action. Nothing starts until you approve.")
-    else:
-        add("No new approval requested. Existing decisions: /proposals")
     if extras.get("markets"):
         # A reached market rule follows the required blocks and comes before the optional ones.
         add(markets_block(str(extras["markets"])))
     due = [item for item in due_tasks(context, today) if item.get("path") != plan.get("focus_path")]
     if due:
-        rows = ["<b>Also due</b>"]
-        for item in due[:2]:
+        rows = ["\U0001f4c5 <b>Also due</b>"]
+        for item in due[:3]:
             title, _ = excerpt(item["title"], 85)
             timing, _ = excerpt(task_timing(item, today), 160)
-            rows.append(f"\u2022 {title}\n{timing}")
-        if len(due) > 2:
-            rows.append(f"{len(due) - 2} more date-relevant tasks: /briefing details.")
+            rows.append(f"\u2022 {title}" + (f" \u2014 <i>{timing}</i>" if timing else ""))
+        if len(due) > 3:
+            rows.append(f"{len(due) - 3} more tasks with dates: /briefing details")
         if not add("\n".join(rows)):
-            add(f"{len(due)} other date-relevant tasks: /briefing details.")
+            add(f"\U0001f4c5 {len(due)} other tasks with dates: /briefing details")
+    notes = []
     for change in plan["changes"]:
         source = change["source"]
         if source["path"] == plan.get("focus_path"):
             continue
-        title, _ = excerpt(source["title"], 90)
         reason = inline_text(change["why"])
         # Keep the whole reason or defer it; a clipped qualification can reverse its meaning.
         if units(reason) > 280:
             continue
-        link = github_link(source.get("url"), "Read note")
-        label = "Changed" if source.get("change_kind") == "modified" else "Worth a look"
-        if add(f"<b>{label}</b>\n{title}\n{reason}" + (f"\n{link}" if link else "")):
-            delivered_paths.append(source["path"])
-    if extras.get("weather"):
-        weather = escape(str(extras["weather"]))
-        if units(weather) <= 180:
-            add(weather)
+        title = " ".join(str(source["title"]).split())
+        label = title if len(title) <= 90 else title[:89].rstrip() + "\u2026"
+        notes.append((source["path"], f"\u2022 {github_link(source.get('url'), label) or escape(label)}: {reason}"))
+    while notes:
+        if add("\U0001f4dd <b>In your notes</b>\n" + "\n".join(row for _, row in notes)):
+            delivered_paths.extend(path for path, _ in notes)
+            break
+        notes.pop()
     lines.append(footer)
     text = "\n\n".join(lines)
     if units(text) > 3200 or word_count(text) > 190:

@@ -13,7 +13,7 @@ from briefing_plan import fingerprint
 from briefing_state import BriefingStore
 from evolve_feedback import RETENTION_DAYS, ReviewFeedback
 from execution_budget import checkpoint, execution_budget
-from vault_evolve import BASIS_LABELS, EvolveError, complete_review, evidence_packet, telegram_parts
+from vault_evolve import EvolveError, complete_review_with_cards, evidence_packet, telegram_parts
 
 EVOLVE_STATE_BLOB = "system/mindme/vault-evolve-state-v1.json"
 LEASE_SECONDS = 600
@@ -28,12 +28,17 @@ class DailyEvolve(ReviewFeedback):
         send: Callable[[str, list[list[dict[str, str]]] | None], int],
         revision: Callable[[str], str | None],
         clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+        send_html: Callable[[str, list[list[dict[str, str]]] | None], int] | None = None,
+        web_search: bool = False,
     ) -> None:
         super().__init__(store=store, revision=revision, clock=clock)
         self.sources = sources
         self.generate = generate
         self.publish = publish
         self.send = send
+        self.send_html = send_html or (lambda text, keyboard: self.send(text, keyboard))
+        # Cards show the web question only when Tell me more would search the web.
+        self.web_search = web_search
 
     def _reconcile_sources(self, context: dict[str, Any]) -> None:
         inventory = context.get("inventory_paths")
@@ -110,7 +115,7 @@ class DailyEvolve(ReviewFeedback):
         record = self.store.update(claim)
         checkpoint()
         if record is None:
-            return "Today's knowledge review is already delivered. Use /evolve to see its results."
+            return "Today's idea search is already done. Use /evolve to see the result."
 
         def save(change: Callable[[dict[str, Any], dict[str, Any]], None]) -> None:
             def mutate(state: dict[str, Any]) -> None:
@@ -135,20 +140,22 @@ class DailyEvolve(ReviewFeedback):
             save(lambda current, state: current.update(attempts=current["attempts"] + 1))
             with execution_budget(90, reserve=45):
                 raw = self.generate(packet) if packet["sources"] else {"findings": []}
-            review = complete_review(raw, packet)
+            review, cards = complete_review_with_cards(raw, packet)
             record.update(
-                review=review, packet={"sources": packet["sources"]},
+                review=review, cards=cards, packet={"sources": packet["sources"]},
                 source_revision=context["revision"],
                 processed_revisions=context.get("processed_revisions", {}),
                 scan_cursor=context.get("scan_cursor"), phase="prepared",
             )
             save(lambda current, state: current.update({
                 name: record[name] for name in (
-                    "review", "packet", "processed_revisions", "scan_cursor", "source_revision", "phase",
+                    "review", "cards", "packet", "processed_revisions", "scan_cursor", "source_revision", "phase",
                 )
             }))
         if record["phase"] == "canonical":
-            parts = telegram_parts(record["review"], record["receipt"], record["packet"])
+            parts = telegram_parts(
+                record["review"], record["receipt"], record["packet"], record.get("cards"), web_search=self.web_search,
+            )
             record.update(parts=parts, phase="delivering")
             save(lambda current, state: current.update(parts=parts, phase="delivering"))
         if record["phase"] == "prepared":
@@ -165,7 +172,9 @@ class DailyEvolve(ReviewFeedback):
                 raise EvolveError("review_publication_rejected")
             if receipt.get("status") not in {"submitted", "merged", "no_action"}:
                 raise EvolveError("review_publication_unconfirmed")
-            parts = telegram_parts(record["review"], receipt, record["packet"])
+            parts = telegram_parts(
+                record["review"], receipt, record["packet"], record.get("cards"), web_search=self.web_search,
+            )
             record.update(receipt=receipt, parts=parts, phase="delivering")
             save(lambda current, state: current.update(receipt=receipt, parts=parts, phase="delivering"))
         if record["phase"] != "delivering":
@@ -177,8 +186,10 @@ class DailyEvolve(ReviewFeedback):
             checkpoint()
             part = record["parts"][index]
             save(lambda current, state: current.update(inflight=index))
+            # Parts saved before 2026-12-13 are plain text.
+            sender = self.send_html if part.get("format") == "HTML" else self.send
             with execution_budget(10, reserve=5):
-                message_id = self.send(part["text"], part["keyboard"])
+                message_id = sender(part["text"], part["keyboard"])
             if type(message_id) is not int or message_id <= 0:
                 raise EvolveError("invalid_review_delivery_receipt")
 
@@ -202,32 +213,40 @@ class DailyEvolve(ReviewFeedback):
             }
 
         save(finish)
-        return "Knowledge review sent. No proposed work was approved."
+        if not record["parts"]:
+            return "I found no idea that is useful enough today. I will try again tomorrow."
+        return "I sent today's idea. Nothing starts until you choose."
 
     def show(self, today: date) -> str:
         record = self._live_record(today.isoformat(), today)
         if not record:
-            return "No current review is available. Use /evolve now to prepare one from the latest saved sources."
+            return "No idea is available for today. Use /evolve now to look for one in your latest notes."
         review = record["review"]
         receipt = record.get("receipt", {})
-        lines = [f"Daily knowledge review - {review['as_of']}"]
+        cards = record.get("cards", {})
+        lines = [f"Daily idea - {review['as_of']}"]
+        if not review["findings"]:
+            lines.append("No idea was useful enough to send today.")
+        for finding in review["findings"]:
+            card = cards.get(finding["id"])
+            lines.append(f"{card['title']}: {card['idea']}" if card else finding["statement"])
         if receipt.get("pr_url"):
             status = "added to mindVault" if receipt["status"] == "merged" else "submitted for review, not yet added to mindVault"
-            lines.append(f"Review draft ({status}): {receipt['pr_url']}")
-        if not review["findings"]:
-            lines.append("Nothing new to suggest from the sources checked.")
-        for finding in review["findings"]:
-            lines.append(f"{finding['id']} ({BASIS_LABELS[finding['basis']]}): {finding['statement']}")
-        lines.append("Reply to a finding or use its buttons. /evolve feedback lists feedback. /evolve forget YYYY-MM-DD removes it.")
+            lines.append(f"Saved review ({status}): {receipt['pr_url']}")
+        lines.append("Use the buttons on the idea. /evolve feedback lists your feedback. /evolve forget YYYY-MM-DD removes it.")
         return "\n\n".join(lines)
 
     def target(self, message_id: object) -> tuple[str, str] | None:
+        """The day and idea of a delivered card or of its follow-up details message."""
         self._expire(self.clock().date())
         if type(message_id) is not int:
             return None
         for key, record in self.store.read()["deliveries"].items():
             if finding := record.get("bindings", {}).get(str(message_id)):
                 return key, finding
+            for finding, follow_up in record.get("follow_ups", {}).items():
+                if (follow_up.get("brief") or {}).get("message_id") == message_id:
+                    return key, finding
             for index, identifier in enumerate(record["message_ids"]):
                 if identifier == message_id:
                     parts = record.get("parts", [])
@@ -247,10 +266,10 @@ class DailyEvolve(ReviewFeedback):
                 if key in state["deliveries"]:
                     state["deliveries"][key]["feedback"] = {}
             self.store.update(forget)
-            return "Review feedback removed. Published review drafts and message records are unchanged."
+            return "Idea feedback removed. Saved reviews and message records are unchanged."
         lines = []
         for key in list(self.store.read()["deliveries"]):
             record = self._live_record(key, today)
             if record:
                 lines.extend(f"{key} {identifier}: {item['text']}" for identifier, item in record.get("feedback", {}).items())
-        return "\n".join(lines) if lines else "No current knowledge-review feedback is stored."
+        return "\n".join(lines) if lines else "No idea feedback is saved."

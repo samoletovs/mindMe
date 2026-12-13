@@ -468,7 +468,7 @@ def test_web_feedback_uses_same_store_logic_and_telegram_sees_it_without_approva
     assert subject.feedback(feedback_payload(vault), TODAY) == result
     record = feedback.store.read()["deliveries"][DAY]
     assert record["phase"] == "canonical" and record["message_ids"] == []
-    assert feedback.feedback(DAY, "F1", "Already familiar", TODAY).startswith("Feedback saved")
+    assert feedback.feedback(DAY, "F1", "Already familiar", TODAY).startswith("Saved.")
     with pytest.raises(EvolveError, match="review_feedback_conflict"):
         subject.feedback(feedback_payload(vault), TODAY)
     public = subject.read(selection(vault), TODAY)
@@ -503,11 +503,12 @@ def test_canonical_feedback_can_be_delivered_later_without_generating_or_publish
         revision=subject.repository.evidence_revision,
         clock=lambda: datetime(TODAY.year, TODAY.month, TODAY.day, tzinfo=timezone.utc),
     )
-    assert loop.run(TODAY) == "Knowledge review sent. No proposed work was approved."
+    assert loop.run(TODAY) == "I sent today's idea. Nothing starts until you choose."
     generate.assert_not_called()
     publish.assert_not_called()
-    assert send.call_count == 2
-    assert loop.target(72) == (DAY, "F1")
+    # One card, no separate summary message since 2026-12-13.
+    assert send.call_count == 1
+    assert loop.target(71) == (DAY, "F1")
 
 
 def capture_payload(vault, **changes):

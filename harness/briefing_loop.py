@@ -6,7 +6,7 @@ import copy
 import logging
 import re
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 from typing import Any
 
 from briefing_plan import (
@@ -226,8 +226,15 @@ class BriefingLoop:
                         raise
                     packet = {**packet, "validation_feedback": error.code}
             urgent = due_tasks(context, today)
-            if urgent and any(section in sections for section in ("focus", "loops")):
-                first = urgent[0]
+            # A task that only waits for someone else is listed as due, never chosen as the focus.
+            focusable = [
+                task for task in urgent
+                if not task.get("waiting_for") or task.get("focus_on") == today.isoformat() or (
+                    task.get("deadline") and date.fromisoformat(task["deadline"]) <= today + timedelta(days=7)
+                )
+            ]
+            if focusable and any(section in sections for section in ("focus", "loops")):
+                first = focusable[0]
                 plan["focus"] = f"{first['title']}\nNext action: {first.get('next_action') or 'Review the source task.'}"
                 plan["focus_path"] = first.get("path")
                 plan["focus_task"] = first

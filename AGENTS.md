@@ -111,11 +111,25 @@ SDK telemetry regression alongside any tracing changes.
 - "change the morning briefing or Telegram behavior" → edit `harness/function_app.py`, then redeploy the Function App.
 - Daily `vault-evolve` is a separate default-off cloud adapter (`MINDME_DAILY_EVOLVE_ENABLED`),
   gated by the saved `knowledge` section on the existing morning timer. It reads only
-  safe mindVault sources, never a work vault/private mirror. Its `evolve1|` callbacks
-  save scoped feedback, not action approval. Preserve original capture callbacks.
+  safe mindVault sources, never a work vault/private mirror. Its `evolve1|` feedback
+  callbacks save scoped feedback, not action approval. Preserve original capture callbacks.
   See [the runtime contract](docs/vault-evolve.md); review artifacts are proposal-only,
   and a submitted PR is not canonical publication. Its separate private state expires
   after 14 days; do not add unbounded chat memory or silent delivery retries.
+- Since 2026-12-13 it sends at most one idea a day (`vault_evolve.py` gates value,
+  self-referential text and questions; a quiet day sends nothing). `evolve1|more`
+  (`idea_followup.py`) is an explicit owner request: at most one web search for the
+  idea's vetted public question (`MINDME_IDEA_WEB_SEARCH`), then a private brief.
+  Never pass note text, tasks or idea wording to `web_search`; `research_question`
+  rejects private words, hidden characters, copied word runs, and names or numbers from
+  the owner's tasks, goals, feedback or earlier ideas, at card time and again before
+  the search. Only the exact question that the delivered card showed is searched.
+  `evolve1|issue` opens
+  one `idea`-labelled issue from that brief, found again by its hidden marker after an
+  uncertain write. Both are idempotent per idea and bounded (five paid attempts a day,
+  failed ones included). A brief is saved before it is sent, so an unconfirmed delivery
+  is resent, never paid for again. Failure notices are best-effort and the webhook
+  answers 200, so Telegram does not repeat paid work.
 - Contextual knowledge uses the existing action-briefing flag, model, private
   `briefing-state-v1.json` and approval engine. `cap1|action|32hex` resolves the actual
   owner/message through the read-only `capture_context` operation at the existing

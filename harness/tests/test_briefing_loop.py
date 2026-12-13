@@ -432,9 +432,9 @@ def test_near_deadline_survives_short_briefing_and_model_preference(system):
     loop.loops = lambda: {"status": "available", "tasks": {"items": tasks}}
     raw["proposal"] = None
     loop.deliver(TODAY, ["loops", "knowledge"])
-    assert "<b>Morning focus" in sent[0][0]
-    assert "<b>One focus</b>\nNear deadline" in sent[0][0]
-    assert "Due tomorrow (14 Sep)" in sent[0][0]
+    assert sent[0][0].startswith("\u2600\ufe0f <b>Sunday 13 September</b>")
+    assert "<b>Focus: Near deadline</b>" in sent[0][0]
+    assert "Due tomorrow" in sent[0][0]
     assert sent[0][0].count("Near deadline") == 1
 
 
@@ -463,8 +463,9 @@ def test_all_due_tasks_remain_accessible_in_details_with_reserved_change_evidenc
 
     assert SOURCE["path"] in {item["path"] for item in inputs[-1]["sources"]}
     assert len(inputs[-1]["sources"]) == 24
-    assert "21 more date-relevant tasks: /briefing details." in sent[0][0]
-    assert "partial view" in sent[0][0]
+    assert "20 more tasks with dates: /briefing details" in sent[0][0]
+    # Routine source notices moved to /briefing details on 2026-12-13.
+    assert "partial view" not in sent[0][0]
     before = len(sent)
     details = loop.details(TODAY, ["loops", "knowledge"])
     for task in tasks:
@@ -485,10 +486,23 @@ def test_deadline_displaces_old_waiting_review_without_repeating_focus(system):
     raw["proposal"] = None
     loop.deliver(TODAY, ["loops", "knowledge"])
     summary = sent[0][0]
-    assert "<b>One focus</b>\nSubmit application" in summary
+    assert "<b>Focus: Submit application</b>" in summary
     assert summary.count("Submit application") == 1
     assert "Waiting for support" in summary
-    assert "Review 43d overdue" in summary
+    assert "Review was due 43 days ago" in summary
+
+
+def test_a_task_that_only_waits_for_someone_is_listed_but_never_the_focus(system):
+    loop, _, sent, _, _, raw, _ = system
+    loop.loops = lambda: {"status": "available", "tasks": {"items": [
+        {"path": "tasks/wait.md", "title": "Waiting for support", "review_on": "2026-08-01",
+         "waiting_for": "A reply", "revision": REVISION},
+    ]}}
+    raw.update(focus=None, changes=[], proposal=None)
+    loop.deliver(TODAY, ["loops", "knowledge"])
+    summary = sent[0][0]
+    assert "<b>Focus</b>\nNothing is due from you today." in summary
+    assert "Waiting for support" in summary and "Waiting: A reply" in summary
 
 
 def test_details_do_not_generate_send_execute_or_mutate_private_receipts(system):
@@ -653,6 +667,6 @@ def test_verified_result_is_reported_once_in_a_subsequent_briefing(system):
     }
     loop.deliver(date(2026, 9, 14), ["knowledge"])
     loop.deliver(date(2026, 9, 15), ["knowledge"])
-    result_messages = [text for text, _ in sent if "<b>Results checked</b>" in text]
+    result_messages = [text for text, _ in sent if "<b>Finished</b>" in text]
     assert len(result_messages) == 1
     assert "https://github.com/example/vault/pull/3" in result_messages[0]

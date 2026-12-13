@@ -99,6 +99,37 @@ class SourceError(RuntimeError):
     """A safe code only; never attach a remote response, path, or exception."""
 
 
+# Folder names and filler words appear in many paths, so they carry no relevance.
+_TERM_STOPWORDS = frozenset({
+    "about", "after", "agent", "agents", "all", "and", "any", "are", "areas", "before", "can",
+    "check", "for", "from", "get", "has", "have", "how", "idea", "ideas", "insight", "insights",
+    "into", "its", "make", "new", "next", "not", "note", "notes", "one", "open", "our", "out",
+    "project", "projects", "readme", "research", "review", "source", "sources", "step", "task",
+    "tasks", "that", "the", "their", "then", "this", "trend", "trends", "use", "using", "was",
+    "what", "when", "will", "wiki", "with", "you", "your", "entity", "entities",
+})
+
+
+def _term(token: str) -> str:
+    return token[:-1] if len(token) > 4 and token.endswith("s") and not token.endswith("ss") else token
+
+
+def path_terms(path: str) -> frozenset[str]:
+    return frozenset(
+        _term(token) for token in re.findall(r"[a-z][a-z0-9]{2,}", path.casefold())
+        if token not in _TERM_STOPWORDS
+    )
+
+
+def open_work_terms(texts: list[str]) -> frozenset[str]:
+    """Words from the owner's open work, compared only with file paths, never content."""
+    return frozenset(
+        _term(token) for text in texts if isinstance(text, str)
+        for token in re.findall(r"[a-z][a-z0-9]{2,}", text.casefold())
+        if token not in _TERM_STOPWORDS
+    )
+
+
 def _headers(token: str, repo: str) -> dict[str, str]:
     configured = os.environ.get("DIG_REPO", "samoletovs/mindVault")
     if (
@@ -576,6 +607,7 @@ def load_sources(
     query: str | None = None,
     anchor_paths: tuple[str, ...] = (),
     allow_captured_sources: bool = False,
+    relevance_terms: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Read one canonical snapshot; the host checkpoints only displayed changes.
 
@@ -584,6 +616,8 @@ def load_sources(
     substitute for reading content, and filename dates are not modification dates.
     ``inventory_paths`` proves physical existence, not permission to read a source.
     It is unfiltered and must never be passed to synthesis, logs, or telemetry.
+    ``relevance_terms`` (from ``open_work_terms``) ranks unchanged files whose path
+    shares a term with the owner's open work after changed files, before rotation.
     """
     enabled = set(sections) & _SECTIONS
     result: dict[str, Any] = {
@@ -636,22 +670,24 @@ def load_sources(
     total = fetches = 0
     evidence_bytes = 0
 
-    def priority(candidate: str) -> tuple[int, int, str]:
+    def priority(candidate: str) -> tuple[int, ...] | tuple[int, int, str]:
         if query is not None:
             terms = set(re.findall(r"[a-z0-9]{3,}", query.casefold()))
             overlap = len(terms & set(re.findall(r"[a-z0-9]{3,}", candidate.casefold())))
             return (0 if candidate in anchor_paths else 1, -overlap, candidate)
         if known_revisions is not None:
             changed = known_revisions.get(candidate) != candidates[candidate]["sha"]
+            relevance = len(relevance_terms & path_terms(candidate)) if relevance_terms else 0
             rank = (
                 0 if candidate == "home.md" else
                 1 if changed and candidate in recent else
                 2 if changed and candidate in focused_projects else
                 3 if changed else
-                4 if candidate in focused_projects else 5
+                4 if relevance else
+                5 if candidate in focused_projects else 6
             )
             rotation = int(bool(scan_cursor) and candidate <= scan_cursor) if rank >= 3 else recent.get(candidate, 0)
-            return rank, rotation, candidate
+            return rank, rotation, -relevance, candidate
         return (
             0 if candidate == "home.md" else
             1 if candidate in recent else

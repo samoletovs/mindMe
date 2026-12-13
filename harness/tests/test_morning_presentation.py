@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import date
 from html.parser import HTMLParser
 from unittest.mock import Mock
@@ -7,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 import function_app as fa
-from briefing_plan import render_briefing, render_briefing_details
+from briefing_plan import render_briefing, render_briefing_details, task_timing
 from telegram_format import inline_text, units, word_count
 from test_briefing_webhook import request
 from weekly_plan import render_weekly_proposal
@@ -69,10 +70,41 @@ def test_normal_morning_is_a_short_valid_message_with_named_links_and_no_duplica
     assert "https://" not in visible
     assert "[support reply]" not in visible
     assert visible.count("Check the application") == 1
-    assert "Due tomorrow (22 Sep)" in visible
-    assert "53 days old" in visible
-    assert "Source notice:" not in visible
+    assert visible.startswith("\u2600\ufe0f Monday 21 September\nLight rain, 14 C.\n\n\U0001f3af Focus: Check the application\n")
+    assert "Due tomorrow" in visible
     assert "/briefing details" in visible
+    # Routine notices and approval explanations moved to /briefing details and the card (2026-12-13).
+    for noise in ("53 days old", "partial view", "Source notice:", "I can help", "No new approval requested"):
+        assert noise not in visible
+
+
+def test_morning_timing_uses_plain_words_not_abbreviations() -> None:
+    def timing(**task) -> str:
+        return task_timing(task, TODAY)
+
+    assert timing(deadline="2026-09-26") == "Due Sat 26 Sep, in 5 days"
+    assert timing(deadline="2026-09-19") == "Was due Sat 19 Sep, 2 days ago"
+    assert timing(deadline="2026-09-20") == "Was due Sun 20 Sep, 1 day ago"
+    assert timing(review_on="2026-08-09") == "Review was due 43 days ago"
+    assert timing(review_on="2026-09-21", focus_on="2026-09-21") == "Review today · Chosen for today"
+    for text in (timing(deadline="2026-09-26"), timing(review_on="2026-08-09")):
+        assert not re.search(r"\d+d\b", text)
+
+
+def test_a_failed_task_list_is_named_so_a_short_message_is_not_read_as_a_quiet_day() -> None:
+    data = {**context(), "open_loops": {"status": "unavailable"}}
+    text, _ = render_briefing(plan(data), data, TODAY)
+    assert "I could not load your tasks today" in text
+    text, _ = render_briefing(plan(context()), context(), TODAY)
+    assert "could not load" not in text
+
+
+def test_weather_uses_degree_signs_and_a_real_minus(monkeypatch) -> None:
+    monkeypatch.setattr(fa, "_home_location", lambda: "Riga")
+    monkeypatch.setattr(fa, "_weather_summary", lambda location: {
+        "location": location, "description": "Cloudy", "temp_c": "-2", "feels_like_c": "-5",
+    })
+    assert fa._action_briefing_extras(["weather"])["weather"] == "Riga: Cloudy, \u22122\u00a0\u00b0C (feels like \u22125\u00a0\u00b0C)"
 
 
 def test_summary_bounds_do_not_lose_full_task_wording_or_due_inventory() -> None:
@@ -86,7 +118,7 @@ def test_summary_bounds_do_not_lose_full_task_wording_or_due_inventory() -> None
     summary, _ = render_briefing(plan(data), data, TODAY)
     assert units(summary) <= 3200
     assert word_count(summary) <= 190
-    assert "28 more date-relevant tasks" in summary
+    assert "27 more tasks with dates" in summary
     assert "Full wording" in summary
     details = render_briefing_details(data, TODAY)
     assert data["tasks"][0]["next_action"] in details
