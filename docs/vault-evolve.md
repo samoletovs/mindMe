@@ -143,15 +143,28 @@ flowchart TD
   card). mindMe acknowledges the tap at once, rechecks the cited note versions, and
   claims the idea in the private evolve state (a five-minute lease). With
   `MINDME_IDEA_WEB_SEARCH=true`, it sends only the idea's public research question to
-  the Responses API `web_search` tool (`tool_choice=required`). That question passed
-  the public-research check when the idea was made. Web IQ can process the query
-  outside the Azure compliance boundary, so nothing else is sent: no note text, task
-  or idea wording. A second call without tools writes the brief from the idea, the
-  cited note quotes and that research, with strict JSON output. Each practice can cite
-  one returned web source by number. Links lose tracking parameters, and a link with a
-  credential-like parameter is dropped. The brief says whether the web was searched.
-- At most five briefs a day, one per idea. A repeated tap, a reply or a Telegram retry
-  never pays or sends twice. A failure releases the claim and tells the owner, and the
+  the Responses API `web_search` tool (`tool_choice=required`). Web IQ can process the
+  query outside the Azure compliance boundary, so nothing else is sent: no note text,
+  task or idea wording. The question is checked when the idea is made and again before
+  the search (`research_question` in `vault_evolve.py`). It is not searched when it:
+  - contains a private word (`public_knowledge_question`, the rule for other
+    model-written public questions: my, our, client, employer, household, personal,
+    private, repository, mindVault, salary, medical, an email address or a secret), or
+  - copies 4 words in a row from an open task, a goal or a note, or a whole task title
+    of 3 or more words, or
+  - repeats a name (2 or more capitalized words in a row) or a number (other than a
+    year) that is in those texts.
+
+  A shared topic word is allowed. A second call without tools writes the brief from
+  the idea, the cited note quotes and that research, with strict JSON output. Each
+  practice can cite one returned web source by number. Links lose tracking parameters,
+  and a link with a credential-like parameter is dropped. The brief shows the exact
+  search text, or says that the web was not searched.
+- At most five paid attempts a day (web search plus model calls), failed ones included.
+  The brief is saved before it is sent. A repeated tap, a reply or a Telegram retry
+  never pays twice: if Telegram does not confirm the delivery, the next tap sends the
+  saved brief again. The paid work stops 15 seconds before the invocation limit, so a
+  failure can still release the claim. The failure notice is best-effort, and the
   webhook answers 200 so that Telegram does not repeat paid work.
 - **Create GitHub issue** (`evolve1|issue|DATE|F1`) works only on the details message.
   It opens one issue in `MINDME_IDEA_ISSUE_REPO` (default `DIG_REPO`, the mindVault

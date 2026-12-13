@@ -16,7 +16,7 @@ from evolve_loop import DailyEvolve
 from test_briefing_loop import MemoryStore
 from vault_evolve import (
     WEAK_IDEAS_NOTE, EvolveError, anchor_tasks, complete_review, complete_review_with_cards,
-    evidence_packet, review_schema, telegram_parts,
+    evidence_packet, research_question, review_schema, telegram_parts,
 )
 
 TODAY = date(2026, 9, 14)
@@ -166,6 +166,11 @@ def test_only_the_most_valuable_new_idea_is_kept_and_weak_ones_are_disclosed():
     ("statement", "Ask a doctor before you change the routine? It may help."),
     # The memex writer rejects a whole review for this word.
     ("why", "This helps the medical appointment plan."),
+    # The dashboard hides a whole review for these, so they are never published.
+    ("why", "Your salary review is next week, so this saves money."),
+    ("why", "Ask the planner at owner@example.org for the timber plan."),
+    ("statement", "Pay the 4111 1111 1111 1111 card before the trip."),
+    ("statement", "Write the plan\x07 before the next pilot."),
 ])
 def test_text_about_the_review_itself_or_a_question_is_never_sent_as_an_idea(field, text):
     review, cards = complete_review_with_cards(
@@ -175,12 +180,50 @@ def test_text_about_the_review_itself_or_a_question_is_never_sent_as_an_idea(fie
     assert WEAK_IDEAS_NOTE in review["scope"]["limitations"]
 
 
+@pytest.mark.parametrize("first", [
+    idea(title="Nice to know", value=3),
+    idea(statement="The excerpts do not show how the pilot was run.", value=5),
+    idea(title="Is one variable enough?", value=5),
+])
+def test_a_rejected_candidate_does_not_hide_a_good_one_with_the_same_quotes(first):
+    review, cards = complete_review_with_cards(
+        {"findings": [first, idea(title="Useful this week", value=4)]}, evidence_packet(context(), []),
+    )
+    assert [card["title"] for card in cards.values()] == ["Useful this week"]
+    assert len(review["findings"]) == 1
+
+
 def test_a_private_research_question_is_dropped_but_the_idea_stays():
     _, cards = complete_review_with_cards(
         {"findings": [idea(research_question="How do I lower my salary tax as a consultant?")]},
         evidence_packet(context(), []),
     )
     assert cards["F1"]["research_question"] == ""
+
+
+@pytest.mark.parametrize(("question", "public"), [
+    ("How do teams design a pilot that changes one variable?", True),
+    ("What changed in the 2026 rules for timber sheds in the European Union?", True),
+    ("How should I ask my landlord to lower the rent?", False),
+    ("How can a repository track client renewal deadlines?", False),
+    # Four words in a row from a note quote.
+    ("Why did both the model and the procedure change?", False),
+    # A whole open task title.
+    ("Which permits does a person need to build the garden shed?", False),
+    # A name and a number from an open task.
+    ("How do tenants ask Alex Example for a lower rent?", False),
+    ("Is 1450 a fair price for timber?", False),
+])
+def test_the_web_question_never_repeats_private_words_names_numbers_or_task_text(question, public):
+    data = context()
+    data["open_tasks"] = [
+        {"title": "Build the garden shed", "next_action": "Pay 1450 for the timber."},
+        {"title": "Call Alex Example about the rent", "next_action": "Ask for a new contract."},
+    ]
+    packet = evidence_packet(data, [])
+    assert research_question(question, packet) == (question if public else "")
+    _, cards = complete_review_with_cards({"findings": [idea(research_question=question)]}, packet)
+    assert cards["F1"]["research_question"] == (question if public else "")
 
 
 def test_proposal_prefix_from_old_prompts_is_not_shown_as_the_first_step():

@@ -16,9 +16,10 @@ from openai import APITimeoutError
 import function_app as fa
 from briefing_state import _encode
 from evolve_loop import DailyEvolve
+from execution_budget import BudgetExceeded, execution_budget, remaining_seconds
 from idea_followup import (
-    MADE_ISSUE, MAX_BRIEFS_PER_DAY, WANTED_DETAILS, FollowUpError, IdeaFollowUp, brief_keyboard,
-    brief_schema, clean_url, issue_body, issue_button, validate_brief,
+    MADE_ISSUE, MAX_BRIEFS_PER_DAY, RELEASE_RESERVE_SECONDS, WANTED_DETAILS, FollowUpError, IdeaFollowUp,
+    brief_keyboard, brief_schema, clean_url, issue_body, issue_button, validate_brief,
 )
 from test_briefing_loop import MemoryStore
 from test_briefing_webhook import request
@@ -82,7 +83,9 @@ def test_tell_me_more_researches_only_the_public_question_and_offers_an_issue(id
     text, keyboard = idea.sends[0]
     assert keyboard == brief_keyboard(KEY, "F1")
     assert '<a href="https://example.org/pilots">example.org</a>' in text
-    assert "utm_source" not in text and "I searched the web" in text
+    assert "utm_source" not in text
+    # The owner sees the exact text that went to the web.
+    assert f"I searched the web for \u201c{QUESTION}\u201d." in text
     assert "1. Choose the one variable.\n2. Run the pilot for one week." in text
     record = idea.store.read()["deliveries"][KEY]
     assert record["feedback"]["F1"]["text"] == WANTED_DETAILS
@@ -123,6 +126,59 @@ def test_the_daily_limit_bounds_paid_requests(idea):
     }
     assert idea.follow.more(KEY, "F1", TODAY) == {"status": "limit"}
     idea.follow.research.assert_not_called()
+
+
+def test_failed_attempts_count_toward_the_daily_limit(idea):
+    # A retried update must not buy a new web search and model call each time.
+    idea.follow.brief.side_effect = FollowUpError("invalid_model_brief")
+    for _ in range(MAX_BRIEFS_PER_DAY):
+        with pytest.raises(FollowUpError):
+            idea.follow.more(KEY, "F1", TODAY)
+    assert idea.follow.more(KEY, "F1", TODAY) == {"status": "limit"}
+    assert idea.follow.research.call_count == idea.follow.brief.call_count == MAX_BRIEFS_PER_DAY
+
+
+def test_an_uncertain_delivery_is_sent_again_from_the_saved_brief_without_paying_twice(idea):
+    first = idea.follow.send_html
+    idea.follow.send_html = Mock(side_effect=fa.TelegramDeliveryError("Telegram send unconfirmed (ReadTimeout)"))
+    with pytest.raises(fa.TelegramDeliveryError):
+        idea.follow.more(KEY, "F1", TODAY)
+    saved = idea.store.read()["deliveries"][KEY]["follow_ups"]["F1"]["brief"]
+    assert saved["status"] == "uncertain" and saved["text"]
+    idea.follow.send_html = first
+    assert idea.follow.more(KEY, "F1", TODAY) == {"status": "sent", "message_id": 201, "resent": True}
+    assert idea.sends[0][0] == saved["text"]
+    assert idea.follow.research.call_count == idea.follow.brief.call_count == 1
+    assert idea.loop.target(201) == (KEY, "F1")
+    assert "text" not in idea.store.read()["deliveries"][KEY]["follow_ups"]["F1"]["brief"]
+    assert idea.follow.issue(KEY, "F1", 201, TODAY)["status"] == "created"
+
+
+def test_a_question_that_copies_private_text_is_not_searched(idea):
+    # Saved by an earlier version: the check runs again before each search.
+    idea.store.state["deliveries"][KEY]["cards"]["F1"]["research_question"] = (
+        "Why did both the model and the procedure change?"
+    )
+    idea.follow.brief.return_value = {**BRIEF, "practices": [{"text": "Teams change one thing.", "source": 0}]}
+    idea.follow.more(KEY, "F1", TODAY)
+    idea.follow.research.assert_not_called()
+    assert "I did not search the web" in idea.sends[0][0]
+
+
+def test_paid_work_stops_early_so_a_failure_can_release_its_claim(idea):
+    left: list = []
+
+    def brief(packet):
+        left.append(remaining_seconds())
+        raise BudgetExceeded()
+
+    idea.follow.brief = brief
+    with execution_budget(60):
+        with pytest.raises(BudgetExceeded):
+            idea.follow.more(KEY, "F1", TODAY)
+        assert remaining_seconds() > RELEASE_RESERVE_SECONDS
+    assert left[0] <= 60 - RELEASE_RESERVE_SECONDS
+    assert idea.store.read()["deliveries"][KEY]["follow_ups"]["F1"]["brief"]["status"] == "failed"
 
 
 def test_changed_notes_make_the_idea_unavailable_and_remove_derived_text(idea):
@@ -282,6 +338,23 @@ def test_a_failed_tell_me_more_is_reported_and_not_retried_by_telegram(owner):
     follow.more.side_effect = FollowUpError("invalid_model_brief")
     assert tap("more").status_code == 200
     assert "could not prepare the details" in telegram.send.call_args.args[1]
+
+
+@pytest.mark.parametrize("verb", ["more", "issue"])
+def test_a_lost_failure_notice_still_answers_200_so_telegram_does_not_repeat_paid_work(owner, verb):
+    _, follow, telegram = owner
+    getattr(follow, verb).side_effect = FollowUpError("invalid_model_brief")
+    telegram.send.side_effect = fa.TelegramDeliveryError("Telegram delivery failed (ConnectError)")
+    assert tap(verb, 10).status_code == 200
+    assert getattr(follow, verb).call_count == 1
+
+
+def test_an_uncertain_brief_tells_the_owner_it_is_sent_again(owner):
+    _, follow, telegram = owner
+    follow.status.return_value = {"brief": {"status": "uncertain", "lease_until": 0}}
+    follow.more.return_value = {"status": "sent", "message_id": 10, "resent": True}
+    assert tap("more").status_code == 200
+    assert "sending them again" in telegram.answer.call_args.args[1]
 
 
 def test_create_issue_turns_the_button_into_a_link(owner):

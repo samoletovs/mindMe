@@ -630,10 +630,11 @@ def _research_output(response) -> tuple[str, list[dict]]:
 def _research_idea(question: str) -> dict | None:
     """Public web research for one impersonal question; nothing private is sent.
 
-    The question passed the public-research check when the idea was made. Web search
-    runs through Web IQ, which can process the query outside the Azure compliance
-    boundary, so only this question is sent. A failure returns None and the brief is
-    written without the web.
+    The question passed the public-question checks when the idea was made and again
+    just before this call. Web search runs through Web IQ, which can process the query
+    outside the Azure compliance boundary, so only this question is sent. The brief
+    shows the owner the exact text. A failure returns None and the brief is written
+    without the web.
     """
     checkpoint()
     model = os.environ.get("MINDME_BRIEFING_MODEL") or os.environ.get("AZURE_AI_MODEL_DEPLOYMENT")
@@ -813,27 +814,39 @@ def _edit_keyboard(chat_id: int, message_id: object, keyboard: list | None) -> b
     return isinstance(result, dict) and result.get("ok") is True
 
 
+def _idea_notice(chat_id: int, text: str) -> None:
+    """Best-effort: a lost notice must not make Telegram repeat the update and its paid work."""
+    try:
+        _telegram_send(chat_id, text)
+    except (BudgetExceeded, TelegramDeliveryError) as exc:
+        log.error("idea notice delivery failed error=%s", type(exc).__name__)
+
+
 def _idea_more(chat_id: int, key: str, finding: str, card_message: object, callback_id: object = None) -> None:
     """Tell me more: research and send the brief, or say plainly why not."""
     follow = _idea_followup()
     peek = follow.status(key, finding).get("brief") or {}
+    live = peek.get("lease_until", 0) > time.time()
     if callback_id is not None and (
-        peek.get("status") == "sent"
-        or (peek.get("status") == "preparing" and peek.get("lease_until", 0) > time.time())
+        peek.get("status") == "sent" or (peek.get("status") in {"preparing", "sending"} and live)
     ):
         _answer_callback(callback_id, _IDEA_NOTICES["already" if peek["status"] == "sent" else "busy"])
         return
-    _answer_callback(callback_id, "Looking into it. This takes up to a minute.")
+    _answer_callback(callback_id, (
+        "I could not confirm that the details arrived. I am sending them again."
+        if peek.get("status") in {"uncertain", "sending"} else
+        "Looking into it. This takes up to a minute."
+    ))
     try:
         result = follow.more(key, finding, date.today())
     except (BudgetExceeded, EvolveError, FollowUpError, StateError, SourceError, PlanError, AzureError, OpenAIError, httpx.HTTPError, TelegramDeliveryError) as exc:
         log.error("idea details failed error=%s reason=%s", type(exc).__name__, _failure_code(exc))
-        _telegram_send(chat_id, "I could not prepare the details now. Try Tell me more again later.")
+        _idea_notice(chat_id, "I could not prepare the details now. Try Tell me more again later.")
         return
     if result["status"] == "sent":
         _edit_keyboard(chat_id, card_message, None)
     else:
-        _telegram_send(chat_id, _IDEA_NOTICES[result["status"]])
+        _idea_notice(chat_id, _IDEA_NOTICES[result["status"]])
 
 
 def _idea_issue(chat_id: int, key: str, finding: str, brief_message: object, callback_id: object) -> None:
@@ -844,7 +857,7 @@ def _idea_issue(chat_id: int, key: str, finding: str, brief_message: object, cal
         result = follow.issue(key, finding, brief_message, date.today())
     except FollowUpError as exc:
         log.error("idea issue failed reason=%s", _failure_code(exc))
-        _telegram_send(chat_id, (
+        _idea_notice(chat_id, (
             "I could not confirm the GitHub issue. Check GitHub before you try again."
             if str(exc) == "issue_unconfirmed" else
             _IDEA_NOTICES["private"] if str(exc) == "issue_private_content" else
@@ -853,13 +866,13 @@ def _idea_issue(chat_id: int, key: str, finding: str, brief_message: object, cal
         return
     except (BudgetExceeded, EvolveError, StateError, SourceError, AzureError, httpx.HTTPError) as exc:
         log.error("idea issue failed error=%s reason=%s", type(exc).__name__, _failure_code(exc))
-        _telegram_send(chat_id, "I could not confirm the GitHub issue. Check GitHub before you try again.")
+        _idea_notice(chat_id, "I could not confirm the GitHub issue. Check GitHub before you try again.")
         return
     if result["status"] in {"created", "exists"}:
         if not _edit_keyboard(chat_id, brief_message, issue_button(result)):
-            _telegram_send(chat_id, f"GitHub issue #{result['number']}: {result['url']}")
+            _idea_notice(chat_id, f"GitHub issue #{result['number']}: {result['url']}")
     else:
-        _telegram_send(chat_id, _IDEA_NOTICES.get(result["status"], _IDEA_NOTICES["unavailable"]))
+        _idea_notice(chat_id, _IDEA_NOTICES.get(result["status"], _IDEA_NOTICES["unavailable"]))
 
 
 def _idea_callback(chat_id: int, callback: dict, message: dict) -> None:

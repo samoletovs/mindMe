@@ -14,8 +14,10 @@ import re
 from copy import deepcopy
 from typing import Any
 
-from briefing_plan import PlanError, fingerprint, public_research_question, safe_text
-from briefing_sources import _REVIEW_SENSITIVE_CONTENT
+from briefing_plan import PlanError, fingerprint, safe_text
+from briefing_sources import _REVIEW_SENSITIVE_CONTENT, _SENSITIVE_CONTENT
+from briefing_state import _SECRET
+from knowledge_plan import KnowledgeError, public_knowledge_question
 from telegram_format import escape, github_link, units
 
 MAX_SOURCES = 12
@@ -57,6 +59,15 @@ _META = re.compile(
 )
 _STEP_PREFIX = re.compile(r"(?i)^\s*(?:proposal|next step|first step)\s*:\s*")
 _TEST_TASK = re.compile(r"(?i)\b(?:synthetic|fictional|smoke test|acceptance test)\b")
+_WORD = re.compile(r"[^\W_]+(?:['\u2019][^\W_]+)*")
+_YEAR = re.compile(r"(?:19|20)\d\d")
+# Copying this many words in a row from the owner's text is copying, not a shared topic.
+COPIED_WORDS = 4
+_COMMON = frozenset(
+    "a an and any are as at be by can could do does for from has have how i if in into is it "
+    "its of on or should so than that the their them then there these they this to was what "
+    "when where which who why will with would you your".split()
+)
 
 
 class EvolveError(RuntimeError):
@@ -212,12 +223,89 @@ def review_schema(packet: dict[str, Any]) -> dict[str, Any]:
 def _idea_text(value: object, limit: int) -> str:
     """An idea states an action; text about the review's own inputs is not one.
 
-    The memex writer rejects a whole review for these words, so one candidate
-    with them is left out instead.
+    memex rejects a whole review, and the dashboard hides it, for private words,
+    secrets or control characters. So one candidate with them is left out instead.
     """
     text = safe_text(value, limit)
-    if "?" in text or _META.search(text) or _REVIEW_SENSITIVE_CONTENT.search(text):
+    if (
+        "?" in text or _META.search(text) or _REVIEW_SENSITIVE_CONTENT.search(text)
+        or _SENSITIVE_CONTENT.search(text) or _SECRET.search(text)
+        or any(ord(char) < 32 and char not in "\n\t\r" for char in text)
+    ):
         raise PlanError("invalid_text")
+    return text
+
+
+def _folded(text: str) -> list[str]:
+    return [word.casefold() for word in _WORD.findall(text)]
+
+
+def _runs(words: list[str]) -> set[tuple[str, ...]]:
+    """Runs of COPIED_WORDS words; a run of only common words copies nothing."""
+    return {
+        tuple(words[index:index + COPIED_WORDS])
+        for index in range(len(words) - COPIED_WORDS + 1)
+        if sum(word not in _COMMON for word in words[index:index + COPIED_WORDS]) >= 2
+    }
+
+
+def _names_and_numbers(text: str) -> set[str]:
+    """Probable names (2 or more capitalized words in a row) and numbers other than years.
+
+    Every part of a capitalized run counts, so "How Alex Example" still yields "alex example".
+    """
+    found: set[str] = set()
+    run: list[str] = []
+    for word in [*_WORD.findall(text), ""]:
+        if word[:1].isupper():
+            run.append(word.casefold())
+            continue
+        found.update(
+            " ".join(run[start:end])
+            for start in range(len(run)) for end in range(start + 2, len(run) + 1)
+        )
+        run = []
+        if any(char.isdigit() for char in word) and not _YEAR.fullmatch(word):
+            found.add(word.casefold())
+    return found
+
+
+def research_question(value: object, packet: dict[str, Any]) -> str:
+    """The idea's web question if it is public, otherwise "".
+
+    Web search can process the question outside the Azure compliance boundary, so it
+    must not describe the owner: no private words, and no names, numbers, task titles or
+    word runs copied from the owner's tasks, goals or notes. A shared topic word is fine.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return ""
+    try:
+        text = public_knowledge_question(value.strip())
+    except (KnowledgeError, PlanError):
+        return ""
+    private: list[str] = []
+    titles: list[str] = []
+    for task in packet.get("open_tasks") or []:
+        titles.append(task.get("title") or "")
+        private += [task.get("title") or "", task.get("next_action") or ""]
+    for goal in packet.get("focus") or []:
+        private += [goal.get("title") or "", goal.get("text") or ""]
+    for source in packet.get("sources") or []:
+        private += [source.get("title") or "", *(source.get("quotes") or {}).values()]
+    words = _folded(text)
+    joined = " " + " ".join(words) + " "
+    runs = _runs(words)
+    folded_private = " " + " | ".join(" ".join(_folded(item)) for item in private) + " "
+    if any(
+        len(title_words := _folded(title)) >= 3 and f" {' '.join(title_words)} " in joined
+        for title in titles
+    ):
+        return ""
+    if any(runs & _runs(_folded(item)) for item in private):
+        return ""
+    for token in _names_and_numbers(text):
+        if f" {token} " in folded_private:
+            return ""
     return text
 
 
@@ -278,7 +366,6 @@ def complete_review_with_cards(raw: object, packet: dict[str, Any]) -> tuple[dic
                 continue
         if signature in signatures:
             continue
-        signatures.add(signature)
         if row["value"] < MIN_IDEA_VALUE:
             weak += 1
             continue
@@ -289,16 +376,16 @@ def complete_review_with_cards(raw: object, packet: dict[str, Any]) -> tuple[dic
                 "why": _idea_text(row["why"], MAX_WHY),
                 "step": _idea_text(_STEP_PREFIX.sub("", row["next_step"]), MAX_STEP),
             }
+            statement = _idea_text(f"{card['title']}. {card['idea']}\nWhy it helps: {card['why']}", 700)
         except PlanError:
             weak += 1
             continue
-        question = row["research_question"].strip()
-        try:
-            card["research_question"] = public_research_question(question) if question else ""
-        except PlanError:
-            card["research_question"] = ""
+        # Only an accepted idea makes a later one with the same quotes a repeat.
+        signatures.add(signature)
+        card["research_question"] = research_question(row["research_question"], packet)
         card["value"] = row["value"]
         finding["action"] = row["action"]
+        finding["statement"] = statement
         candidates.append((-row["value"], order, finding, card))
     cards: dict[str, Any] = {}
     if candidates:
@@ -306,8 +393,7 @@ def complete_review_with_cards(raw: object, packet: dict[str, Any]) -> tuple[dic
         step = card.pop("step")
         review["findings"].append({
             "id": "F1", "kind": chosen["kind"], "basis": chosen["basis"],
-            "statement": f"{card['title']}. {card['idea']}\nWhy it helps: {card['why']}",
-            "evidence": chosen["evidence"],
+            "statement": chosen["statement"], "evidence": chosen["evidence"],
         })
         review["proposals"].append({
             "id": "P1", "finding": "F1", "action": chosen["action"],
