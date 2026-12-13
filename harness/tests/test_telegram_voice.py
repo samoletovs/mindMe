@@ -19,7 +19,7 @@ from telegram_voice import KNOWLEDGE_DETAIL_GUIDANCE, TASK_ASSIST_VOICE, TELEGRA
 from test_briefing_webhook import request
 from test_knowledge_loop import SOURCE, model_synthesis, synthesis
 from test_vault_evolve import context, generated
-from vault_evolve import complete_review, evidence_packet, telegram_parts
+from vault_evolve import complete_review_with_cards, evidence_packet, telegram_parts
 
 
 _CONTRACTION = re.compile(r"\b\w+(?:n['’]t|['’](?:re|ll|ve|m|d))\b", re.IGNORECASE)
@@ -179,23 +179,21 @@ def test_requested_long_detail_survives_rendering_and_message_splitting() -> Non
     assert text.count(SOURCE["url"]) == 8
 
 
-@pytest.mark.parametrize(("basis", "label"), [
-    ("observed", "from the source"), ("inferred", "interpretation"), ("question", "open question"),
-])
-def test_review_copy_preserves_the_three_evidence_statuses_and_feedback_buttons(basis: str, label: str) -> None:
+def test_idea_card_copy_follows_ste_and_offers_a_next_step_not_approval() -> None:
     packet = evidence_packet(context(), [])
     raw = generated()
-    raw["findings"][0]["basis"] = basis
-    review = complete_review(raw, packet)
-    parts = telegram_parts(review, {"status": "submitted", "pr_url": "https://github.com/example/vault/pull/1"}, packet)
-    assert "Not yet added to mindVault" in parts[0]["text"]
-    assert label in parts[1]["text"]
-    assert "Feedback does not approve work" in parts[1]["text"]
-    assert review["proposals"][0]["next_step"] in parts[1]["text"]
-    assert [button["callback_data"] for button in parts[1]["keyboard"][0]] == [
-        "evolve1|useful|2026-09-14|F1", "evolve1|known|2026-09-14|F1", "evolve1|dismiss|2026-09-14|F1",
+    review, cards = complete_review_with_cards(raw, packet)
+    parts = telegram_parts(review, {"status": "submitted", "pr_url": "https://github.com/example/vault/pull/1"}, packet, cards)
+    assert len(parts) == 1
+    fixed = re.sub(r"<[^>]+>", "", parts[0]["text"])
+    for generated_text in (cards["F1"]["title"], cards["F1"]["idea"], cards["F1"]["why"], review["proposals"][0]["next_step"]):
+        fixed = fixed.replace(generated_text, "")
+    assert not _ste_violations(fixed), fixed
+    assert review["proposals"][0]["next_step"] in parts[0]["text"]
+    assert [button["text"] for row in parts[0]["keyboard"] for button in row] == [
+        "\U0001f50e Tell me more", "Already know", "Not useful",
     ]
-    assert "F1" not in parts[1]["text"]
+    assert "F1" not in parts[0]["text"]
 
 
 def test_fixed_copy_avoids_internal_jargon_and_keeps_unknown_action_results() -> None:

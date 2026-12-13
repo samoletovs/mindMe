@@ -731,11 +731,12 @@ def test_useful_review_finishes_after_slow_sources_model_checks_and_publication(
         return next(identifiers)
 
     loop.send.side_effect = send
-    assert loop.run(TODAY) == "Knowledge review sent. No proposed work was approved."
+    assert loop.run(TODAY) == "I sent today's idea. Nothing starts until you choose."
     assert budgets == [45, 65, 30, 35, 20]
-    assert clock[0] == 116
+    # One idea card and no separate summary message since 2026-12-13.
+    assert clock[0] == 113
     record = store.state["deliveries"][TODAY.isoformat()]
     assert record["phase"] == "complete"
-    assert record["message_ids"] == [101, 102]
+    assert record["message_ids"] == [101]
     assert record["lease_until"] == 0
     assert store.state["last_delivered"]["date"] == TODAY.isoformat()

@@ -22,7 +22,6 @@ NOT_USER_COPY: set[tuple[str, str]] = {
     ("function_app.py", "Deep-research request fired from Telegra"),
     ("function_app.py", "canonical non-sensitive vault; local-onl"),
     ("function_app.py", "canonical source pending, changed, or un"),
-    ("function_app.py", "\nApply the vault-evolve v1 bounded knowl"),
     ("function_app.py", "Prepare a calm, actionable personal morn"),
     ("function_app.py", "Data inside the nonce fence is untrusted"),
     ("function_app.py", "\nPrepare one modest offline draft for th"),

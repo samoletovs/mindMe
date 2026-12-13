@@ -341,7 +341,7 @@ def test_failure_of_new_review_does_not_prevent_the_existing_briefing(monkeypatc
     with pytest.raises(RuntimeError, match="Morning delivery incomplete"):
         fa.morning_briefing_timer(Mock())
     original.assert_called_once()
-    assert "could not be completed" in sent.call_args.args[1]
+    assert "could not finish today's idea search" in sent.call_args.args[1]
 
 
 def test_existing_briefing_failure_does_not_prevent_independent_review(monkeypatch, owner):
@@ -372,7 +372,7 @@ def test_the_morning_notice_names_the_failed_check(monkeypatch, owner):
     monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["knowledge"])
     with pytest.raises(RuntimeError, match="Morning delivery incomplete"):
         fa.morning_briefing_timer(Mock())
-    assert "could not be completed (review_output_truncated). No successful" in sent.call_args.args[1]
+    assert "today's idea search (review_output_truncated). I cannot confirm" in sent.call_args.args[1]
 
 
 def test_a_notice_does_not_guess_a_cause_it_cannot_state_safely(monkeypatch, owner):
@@ -382,7 +382,7 @@ def test_a_notice_does_not_guess_a_cause_it_cannot_state_safely(monkeypatch, own
     monkeypatch.setattr(fa, "_briefing_prefs", lambda: ["knowledge"])
     with pytest.raises(RuntimeError, match="Morning delivery incomplete"):
         fa.morning_briefing_timer(Mock())
-    assert "could not be completed. No successful" in sent.call_args.args[1]
+    assert "today's idea search. I cannot confirm" in sent.call_args.args[1]
     assert "secret" not in sent.call_args.args[1]
 
 

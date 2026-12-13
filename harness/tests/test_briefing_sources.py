@@ -17,6 +17,7 @@ from briefing_sources import (
     MAX_TREE_ENTRIES,
     SourceError,
     load_sources,
+    open_work_terms,
     read_source_revision,
 )
 
@@ -282,6 +283,27 @@ def test_changed_old_source_outranks_unchanged_recent_commit_paths() -> None:
         known_revisions={path: blob(text) for path, text in old.items()},
     )
     assert result["sources"][0]["path"] == "notes/n-28.md"
+
+
+def test_notes_named_like_open_work_are_read_after_changes_and_before_rotation() -> None:
+    old = {f"notes/n-{number:02}.md": f"# Note {number}\nAn earlier public observation." for number in range(30)}
+    old["notes/garden-shed-timber.md"] = "# Shed timber\nPressure-treated timber lasts longer outside."
+    files = {**old, "notes/n-05.md": "# Note 5\nA materially different observation."}
+    known = {path: blob(text) for path, text in old.items()}
+    terms = open_work_terms(["Build the garden shed for the tools", "Compare the two timber offers."])
+    assert {"garden", "shed", "tool", "timber"} <= terms and "the" not in terms
+    vault = Vault(files)
+    result = load_sources(
+        vault.client, token=TOKEN, repo=REPO, sections=["knowledge"],
+        known_revisions=known, scan_cursor="notes/n-20.md", relevance_terms=terms,
+    )
+    assert [source["path"] for source in result["sources"][:2]] == ["notes/n-05.md", "notes/garden-shed-timber.md"]
+    # Without terms the same scan follows the ordinary rotation after the cursor.
+    plain = load_sources(
+        Vault(files).client, token=TOKEN, repo=REPO, sections=["knowledge"],
+        known_revisions=known, scan_cursor="notes/n-20.md",
+    )
+    assert [source["path"] for source in plain["sources"][:2]] == ["notes/n-05.md", "notes/n-21.md"]
 
 
 def test_context_records_match_the_integrated_planner_contract() -> None:

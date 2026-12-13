@@ -58,6 +58,9 @@ param knowledgeModelDeployment string = ''
 @description('Daily proposal-only mindVault knowledge review on the existing morning timer. Requires an existing model and the memex review writer.')
 param dailyEvolveEnabled bool = false
 
+@description('Tell me more on a daily idea may search the web for its one public research question (Responses web_search through Web IQ, which can process the query outside the Azure compliance boundary). Off writes the brief without the web.')
+param ideaWebSearchEnabled bool = false
+
 @description('Opt-in markets brief and price alerts on the existing timers. Seed markets-eod-api-key (a free EODHD token) in Key Vault before enabling. See docs/markets.md.')
 param marketsEnabled bool = false
 
@@ -426,6 +429,10 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
         {
           name: 'MINDME_DAILY_EVOLVE_ENABLED'
           value: string(dailyEvolveEnabled)
+        }
+        {
+          name: 'MINDME_IDEA_WEB_SEARCH'
+          value: string(ideaWebSearchEnabled)
         }
         {
           name: 'MINDME_BRIEFING_MODEL'

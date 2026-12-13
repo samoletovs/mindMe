@@ -1,4 +1,12 @@
-"""Bounded cloud adapter for the shared vault-evolve review receipt, version 1."""
+"""Bounded cloud adapter for the shared vault-evolve review receipt, version 1.
+
+Since 2026-12-13 the daily review proposes at most one idea: a specific, small action
+that helps an active goal or project. It replaced a review of connections and evidence
+gaps that drew no owner response in its last 29 delivered cards (docs/vault-evolve.md).
+The published receipt keeps the v1 shape that memex and the dashboard validate. The
+idea's headline, reason and public research question stay in mindMe's private state
+as a "card".
+"""
 
 from __future__ import annotations
 
@@ -6,20 +14,64 @@ import re
 from copy import deepcopy
 from typing import Any
 
-from briefing_plan import fingerprint, safe_text
+from briefing_plan import PlanError, fingerprint, public_research_question, safe_text
+from briefing_sources import _REVIEW_SENSITIVE_CONTENT
+from telegram_format import escape, github_link, units
 
 MAX_SOURCES = 12
+# The receipt v1 limit that memex and the dashboard still enforce for old reviews.
 MAX_FINDINGS = 3
+MAX_CANDIDATES = 3
+MIN_IDEA_VALUE = 4
+MAX_TITLE = 80
+MAX_IDEA = 400
+MAX_WHY = 200
+MAX_STEP = 240
 KINDS = ["maintenance", "conceptual", "evidence", "application", "connection"]
+IDEA_KINDS = ["application", "conceptual"]
 RELATIONSHIPS = ["supports", "contradicts", "extends", "duplicates", "applies_to"]
 ACTIONS = ["curate", "research", "experiment", "remind", "explain", "no_action"]
+IDEA_ACTIONS = ["experiment", "research", "curate", "remind", "explain"]
 BASIS_LABELS = {"observed": "from the source", "inferred": "interpretation", "question": "open question"}
-QUESTION = "What useful connections, evidence gaps or small applications emerge from the selected mindVault knowledge and current approved focus?"
-DISCARDED_CONNECTION_NOTE = "At least one model-proposed connection was discarded because it did not cite two distinct sources."
+QUESTION = "Which one idea from the selected mindVault notes can help an active goal or project now, with a small first step?"
+WEAK_IDEAS_NOTE = "Some candidate ideas were left out because they were vague, repeated or not useful enough."
+# Cards from before 2026-12-13 have no saved headline.
+LEGACY_TITLES = {
+    "maintenance": "Note to update", "conceptual": "Idea to explore",
+    "evidence": "Evidence to check", "application": "Something to try",
+    "connection": "Related ideas",
+}
+_FIELDS = {
+    "kind", "evidence", "title", "statement", "why", "next_step", "action",
+    "basis", "relationship", "research_question", "value",
+}
+# The failure the redesign removes: text about the review's own inputs, not an idea.
+_META = re.compile(
+    r"(?i)\b(?:"
+    r"(?:the|these|this|selected|supplied)\s+excerpts?"
+    r"|(?:the|these|selected|supplied)\s+(?:notes|sources)\s+(?:do|does|did)\s+not"
+    r"|selected\s+(?:notes|sources)|this\s+(?:review|packet|selection)"
+    r"|not\s+documented|documented\s+elsewhere|evidence\s+gaps?|already\s+familiar"
+    r"|(?:is|are)\s+(?:this|that|it|these|you)\s+(?:\w+\s+){0,2}(?:familiar|known|in\s+use)"
+    r")\b"
+)
+_STEP_PREFIX = re.compile(r"(?i)^\s*(?:proposal|next step|first step)\s*:\s*")
+_TEST_TASK = re.compile(r"(?i)\b(?:synthetic|fictional|smoke test|acceptance test)\b")
 
 
 class EvolveError(RuntimeError):
     """Content-free review failure code."""
+
+
+def anchor_tasks(tasks: object) -> list[dict[str, Any]]:
+    """Open tasks an idea can serve. Test fixtures in the owner's task list are not work."""
+    if not isinstance(tasks, list):
+        return []
+    return [
+        task for task in tasks
+        if isinstance(task, dict) and isinstance(task.get("title"), str) and task["title"].strip()
+        and not _TEST_TASK.search(task["title"])
+    ]
 
 
 def evidence_packet(context: dict[str, Any], previous: list[dict[str, Any]]) -> dict[str, Any]:
@@ -80,6 +132,14 @@ def evidence_packet(context: dict[str, Any], previous: list[dict[str, Any]]) -> 
             {"title": goal["title"], "text": goal["text"][:700]}
             for goal in context.get("goals", [])[:5]
         ],
+        # Anchors only, never quotable evidence: the receipt cites notes, not tasks.
+        "open_tasks": [
+            {
+                "title": task["title"][:120],
+                "next_action": task["next_action"][:200] if isinstance(task.get("next_action"), str) else "",
+            }
+            for task in anchor_tasks(context.get("open_tasks", []))
+        ][:8],
         "limitations": list(dict.fromkeys([
             "A bounded selection of non-sensitive mindVault excerpts, not the whole vault.",
             "Work vaults, the private mirror and generated reviews are excluded. Personal knowledge is not assessed.",
@@ -105,6 +165,7 @@ def finding_signature(finding: dict[str, Any], manifest: dict[str, Any]) -> str:
 
 
 def review_schema(packet: dict[str, Any]) -> dict[str, Any]:
+    """Candidate ideas; the model writes evidence first and rates value last."""
     evidence = [
         {
             "type": "object", "additionalProperties": False,
@@ -116,54 +177,66 @@ def review_schema(packet: dict[str, Any]) -> dict[str, Any]:
         }
         for source in packet["sources"]
     ]
-    finding = {
+    idea = {
         "type": "object", "additionalProperties": False,
         "properties": {
-            "kind": {"type": "string", "enum": KINDS},
-            "basis": {"type": "string", "enum": ["observed", "inferred", "question"]},
-            "statement": {"type": "string"},
-            "relationship": {"type": "string", "enum": ["none", *RELATIONSHIPS]},
+            "kind": {"type": "string", "enum": IDEA_KINDS},
             "evidence": {
                 "type": "array", "minItems": 1, "maxItems": 3,
                 "items": {"anyOf": evidence} if evidence else {"type": "null"},
             },
-            "action": {"type": "string", "enum": ACTIONS},
-            "next_step": {"type": "string"},
+            "title": {"type": "string", "description": "A concrete headline of at most 8 words. Not a question."},
+            "statement": {"type": "string", "description": "The idea in at most 2 sentences and 40 words."},
+            "why": {"type": "string", "description": "Why it helps the owner now, at most 30 words. Name the goal or project."},
+            "next_step": {"type": "string", "description": "One command that starts with a verb, at most 20 words, done in 30 minutes or less."},
+            "action": {"type": "string", "enum": IDEA_ACTIONS},
+            "basis": {"type": "string", "enum": ["observed", "inferred"]},
+            "relationship": {"type": "string", "enum": ["none"]},
+            "research_question": {
+                "type": "string",
+                "description": "One public web question about how others do this. No names, private facts or project names. Empty if not useful.",
+            },
+            "value": {"type": "integer", "enum": [1, 2, 3, 4, 5]},
         },
-        "required": ["kind", "basis", "statement", "relationship", "evidence", "action", "next_step"],
+        "required": sorted(_FIELDS),
     }
-    ordinary = deepcopy(finding)
-    ordinary["properties"]["kind"]["enum"] = [kind for kind in KINDS if kind != "connection"]
-    ordinary["properties"]["relationship"]["enum"] = ["none"]
-    connection = deepcopy(finding)
-    connection["properties"]["kind"]["enum"] = ["connection"]
-    connection["properties"]["relationship"]["enum"] = RELATIONSHIPS
-    connection["properties"]["evidence"]["minItems"] = 2
-    # One source cannot ground a connection, so do not offer the model that dead end.
-    branches = [ordinary, connection] if len(packet["sources"]) >= 2 else [ordinary]
     return {
         "type": "object", "additionalProperties": False,
         "properties": {"findings": {
-            "type": "array", "maxItems": MAX_FINDINGS if evidence else 0,
-            "items": {"anyOf": branches},
+            "type": "array", "maxItems": MAX_CANDIDATES if evidence else 0, "items": idea,
         }},
         "required": ["findings"],
     }
 
 
-def complete_review(raw: object, packet: dict[str, Any]) -> dict[str, Any]:
-    """Resolve quote IDs, not model-written quotes, and enforce proposal-only semantics."""
+def _idea_text(value: object, limit: int) -> str:
+    """An idea states an action; text about the review's own inputs is not one.
+
+    The memex writer rejects a whole review for these words, so one candidate
+    with them is left out instead.
+    """
+    text = safe_text(value, limit)
+    if "?" in text or _META.search(text) or _REVIEW_SENSITIVE_CONTENT.search(text):
+        raise PlanError("invalid_text")
+    return text
+
+
+def complete_review_with_cards(raw: object, packet: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Keep the single most valuable new idea; resolve quote IDs, never model-written quotes.
+
+    Returns the publishable receipt v1 review and the private cards keyed by finding ID.
+    """
     if not isinstance(raw, dict) or set(raw) != {"findings"}:
         raise EvolveError("invalid_review_shape")
     rows = raw["findings"]
-    if not isinstance(rows, list) or len(rows) > MAX_FINDINGS:
+    if not isinstance(rows, list) or len(rows) > MAX_CANDIDATES:
         raise EvolveError("review_capacity")
     sources = {source["id"]: source for source in packet["sources"]}
     review: dict[str, Any] = {
         "version": 1, "as_of": packet["date"],
         "scope": {
             "question": QUESTION, "coverage": "bounded",
-            "personal_knowledge": "not_assessed", "limitations": packet["limitations"],
+            "personal_knowledge": "not_assessed", "limitations": list(packet["limitations"]),
         },
         "sources": [
             {key: source[key] for key in ("id", "path", "sha256")}
@@ -171,23 +244,21 @@ def complete_review(raw: object, packet: dict[str, Any]) -> dict[str, Any]:
         ],
         "findings": [], "proposals": [],
     }
-    discarded = 0
-    for row in rows:
-        if not isinstance(row, dict) or set(row) != {
-            "kind", "basis", "statement", "relationship", "evidence", "action", "next_step",
-        }:
+    candidates: list[tuple[int, int, dict[str, Any], dict[str, Any]]] = []
+    signatures: set[str] = set()
+    weak = 0
+    for order, row in enumerate(rows):
+        if not isinstance(row, dict) or set(row) != _FIELDS:
             raise EvolveError("invalid_finding_shape")
         if (
-            row["kind"] not in KINDS or row["basis"] not in ("observed", "inferred", "question")
-            or row["action"] not in ACTIONS
+            row["kind"] not in IDEA_KINDS or row["basis"] not in ("observed", "inferred")
+            or row["action"] not in IDEA_ACTIONS or row["relationship"] != "none"
+            or type(row["value"]) is not int or not 1 <= row["value"] <= 5
+            or not isinstance(row["research_question"], str)
             or not isinstance(row["evidence"], list) or not 1 <= len(row["evidence"]) <= 3
         ):
             raise EvolveError("invalid_finding")
-        finding: dict[str, Any] = {
-            "id": f"F{len(review['findings']) + 1}",
-            "kind": row["kind"], "basis": row["basis"],
-            "statement": safe_text(row["statement"]), "evidence": [],
-        }
+        finding: dict[str, Any] = {"kind": row["kind"], "basis": row["basis"], "evidence": []}
         for item in row["evidence"]:
             if not isinstance(item, dict) or set(item) != {"source", "quote_id"}:
                 raise EvolveError("invalid_evidence_reference")
@@ -197,18 +268,6 @@ def complete_review(raw: object, packet: dict[str, Any]) -> dict[str, Any]:
             finding["evidence"].append({
                 "source": item["source"], "quote": source["quotes"][item["quote_id"]],
             })
-        if row["kind"] == "connection":
-            if row["relationship"] not in RELATIONSHIPS:
-                raise EvolveError("ungrounded_connection")
-            # The strict schema cannot express "two distinct sources", and the model
-            # often cites two quotes from one page. Never publish that, but do not let
-            # one unusable finding abort the whole day's review either.
-            if len({item["source"] for item in finding["evidence"]}) < 2:
-                discarded += 1
-                continue
-            finding["relationship"] = row["relationship"]
-        elif row["relationship"] != "none":
-            raise EvolveError("unexpected_relationship")
         signature = finding_signature(finding, sources)
         previous = [
             item for item in packet["previous_decisions"] if item["signature"] == signature
@@ -217,65 +276,116 @@ def complete_review(raw: object, packet: dict[str, Any]) -> dict[str, Any]:
             revisit = previous[-1]["review_on"]
             if not revisit or revisit > packet["date"]:
                 continue
-        if any(finding_signature(item, sources) == signature for item in review["findings"]):
+        if signature in signatures:
             continue
-        review["findings"].append(finding)
-        review["proposals"].append({
-            "id": f"P{len(review['proposals']) + 1}", "finding": finding["id"],
-            "action": row["action"], "status": "proposed",
-            "next_step": safe_text(row["next_step"]),
+        signatures.add(signature)
+        if row["value"] < MIN_IDEA_VALUE:
+            weak += 1
+            continue
+        try:
+            card = {
+                "title": _idea_text(row["title"], MAX_TITLE).rstrip(" .!"),
+                "idea": _idea_text(row["statement"], MAX_IDEA),
+                "why": _idea_text(row["why"], MAX_WHY),
+                "step": _idea_text(_STEP_PREFIX.sub("", row["next_step"]), MAX_STEP),
+            }
+        except PlanError:
+            weak += 1
+            continue
+        question = row["research_question"].strip()
+        try:
+            card["research_question"] = public_research_question(question) if question else ""
+        except PlanError:
+            card["research_question"] = ""
+        card["value"] = row["value"]
+        finding["action"] = row["action"]
+        candidates.append((-row["value"], order, finding, card))
+    cards: dict[str, Any] = {}
+    if candidates:
+        _, _, chosen, card = min(candidates, key=lambda candidate: candidate[:2])
+        step = card.pop("step")
+        review["findings"].append({
+            "id": "F1", "kind": chosen["kind"], "basis": chosen["basis"],
+            "statement": f"{card['title']}. {card['idea']}\nWhy it helps: {card['why']}",
+            "evidence": chosen["evidence"],
         })
-    if discarded:
-        review["scope"]["limitations"] = [*review["scope"]["limitations"], DISCARDED_CONNECTION_NOTE]
-    return deepcopy(review)
+        review["proposals"].append({
+            "id": "P1", "finding": "F1", "action": chosen["action"],
+            "status": "proposed", "next_step": step,
+        })
+        cards["F1"] = card
+    if weak:
+        review["scope"]["limitations"].append(WEAK_IDEAS_NOTE)
+    return deepcopy(review), deepcopy(cards)
 
 
-def telegram_parts(review: dict[str, Any], receipt: dict[str, Any], packet: dict[str, Any]) -> list[dict[str, Any]]:
-    date_key = review["as_of"]
-    status = receipt.get("status")
-    location = (
-        f"Review draft: {receipt['pr_url']}\n"
-        + ("Merged into mindVault." if status == "merged" else "Submitted for review. Not yet added to mindVault.")
-        if status in {"submitted", "merged"} and receipt.get("pr_url")
-        else "Review is canonical in mindVault. Its proposals are not approved."
-        if status == "merged"
-        else "Review saved privately. No new review request or work was created."
-    )
-    parts: list[dict[str, Any]] = [{
-        "text": (
-            f"Daily knowledge review - {date_key}\n{location}\n"
-            f"Checked excerpts from {len(review['sources'])} sources, not the whole vault. "
-            "This does not test what you know. Research, tasks and note edits still need approval."
-            + ("\nNothing new to suggest from these sources." if not review["findings"] else "")
-            + ("\nAt least one suggested link was left out because it relied on a single source."
-               if DISCARDED_CONNECTION_NOTE in review["scope"]["limitations"] else "")
-        ),
-        "finding": None, "keyboard": None,
-    }]
+def complete_review(raw: object, packet: dict[str, Any]) -> dict[str, Any]:
+    return complete_review_with_cards(raw, packet)[0]
+
+
+def idea_keyboard(date_key: str, finding_id: str) -> list[list[dict[str, str]]]:
+    return [
+        [{"text": "\U0001f50e Tell me more", "callback_data": f"evolve1|more|{date_key}|{finding_id}"}],
+        [
+            {"text": "Already know", "callback_data": f"evolve1|known|{date_key}|{finding_id}"},
+            {"text": "Not useful", "callback_data": f"evolve1|dismiss|{date_key}|{finding_id}"},
+        ],
+    ]
+
+
+def _shorten(text: str, limit: int) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "\u2026"
+
+
+def note_links(finding: dict[str, Any], sources: dict[str, Any]) -> list[str]:
+    """Named links to the owner's notes, never raw URLs."""
+    links: list[str] = []
+    seen: set[str] = set()
+    for item in finding["evidence"]:
+        source = sources.get(item["source"])
+        if not source or source.get("url") in seen:
+            continue
+        seen.add(source.get("url"))
+        label = _shorten(source.get("title") or "Note", 48)
+        links.append(github_link(source.get("url"), label) or escape(label))
+    return links
+
+
+def idea_card(
+    finding: dict[str, Any], proposal: dict[str, Any], card: dict[str, Any] | None,
+    sources: dict[str, Any],
+) -> str:
+    title = card["title"] if card else LEGACY_TITLES.get(finding["kind"], "Idea")
+    lines = [f"\U0001f4a1 <b>{escape(title)}</b>", "", escape(card["idea"] if card else finding["statement"])]
+    if card:
+        lines += ["", f"<b>Why it helps you:</b> {escape(card['why'])}"]
+    lines += ["", f"<b>First step:</b> {escape(proposal['next_step'])}"]
+    links = note_links(finding, sources)
+    if links:
+        lines += ["", "<i>From your notes:</i> " + " \u00b7 ".join(links)]
+    return "\n".join(lines)
+
+
+def telegram_parts(
+    review: dict[str, Any], receipt: dict[str, Any], packet: dict[str, Any],
+    cards: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """One HTML card for each idea. A quiet day sends nothing.
+
+    The publication receipt is shown by /evolve. It is not announced every morning.
+    """
     sources = {source["id"]: source for source in packet["sources"]}
     proposals = {proposal["finding"]: proposal for proposal in review["proposals"]}
-    labels = {
-        "maintenance": "Note to update", "conceptual": "Idea to explore",
-        "evidence": "Evidence to check", "application": "Something to try",
-        "connection": "Related ideas",
-    }
+    parts: list[dict[str, Any]] = []
     for finding in review["findings"]:
-        proposal = proposals[finding["id"]]
-        links = list(dict.fromkeys(sources[item["source"]]["url"] for item in finding["evidence"]))
-        text = (
-            f"{labels[finding['kind']]} ({BASIS_LABELS[finding['basis']]})\n"
-            f"{finding['statement']}\n\nPossible next step: {proposal['next_step']}\n\n"
-            + "\n".join(links)
-            + "\n\nReply with feedback about this idea, or use a button below. "
-            "Feedback does not approve work."
-        )
+        text = idea_card(finding, proposals[finding["id"]], (cards or {}).get(finding["id"]), sources)
+        if units(text) > 3900:
+            raise EvolveError("telegram_review_capacity")
         parts.append({
-            "text": text, "finding": finding["id"],
-            "keyboard": [[
-                {"text": label, "callback_data": f"evolve1|{verb}|{date_key}|{finding['id']}"}
-                for label, verb in (("Useful", "useful"), ("Already know", "known"), ("Not useful", "dismiss"))
-            ]],
+            "text": text, "finding": finding["id"], "format": "HTML",
+            "keyboard": idea_keyboard(review["as_of"], finding["id"]),
         })
-    if any(len(part["text"]) > 4000 for part in parts):
-        raise EvolveError("telegram_review_capacity")
     return parts
+
+
