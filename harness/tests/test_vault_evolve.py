@@ -221,6 +221,8 @@ def test_a_private_research_question_is_dropped_but_the_idea_stays():
     ("Is 2000 EUR a normal deposit for a storage unit?", False),
     # A name from the owner's feedback on an earlier idea.
     ("How did Robin Sample run the office pilot?", False),
+    # Hidden characters would carry text past the word checks and the card.
+    ("How do tenants prepare for a rent increase?" + "".join(chr(0xE0000 + ord(c)) for c in "Alex Example"), False),
 ])
 def test_the_web_question_never_repeats_private_words_names_numbers_or_task_text(question, public):
     data = context()
@@ -231,8 +233,9 @@ def test_the_web_question_never_repeats_private_words_names_numbers_or_task_text
     ]
     data["goals"] = [{"title": "Health", "text": "Run a 10 km race in spring."}]
     packet = evidence_packet(data, [])
+    # An earlier idea that named a person from a task does not make the name a topic.
     packet["previous_findings"] = [{
-        "signature": "a" * 64, "statement": "Run a smaller pilot first.",
+        "signature": "a" * 64, "statement": "Your call with Alex Example is this week.",
         "feedback": {"text": "We tried this with Robin Sample at the office."},
     }]
     assert research_question(question, packet) == (question if public else "")

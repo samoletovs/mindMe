@@ -11,6 +11,7 @@ as a "card".
 from __future__ import annotations
 
 import re
+import unicodedata
 from copy import deepcopy
 from typing import Any
 
@@ -293,12 +294,13 @@ def research_question(value: object, packet: dict[str, Any]) -> str:
     """The idea's web question if it is public, otherwise "".
 
     Web search can process the question outside the Azure compliance boundary. The card
-    shows the question before the owner taps Tell me more, and these checks first remove
-    what is clearly private:
-    - a private word (the rule for other model-written public questions);
+    shows the question before the owner taps Tell me more, and only a question that the
+    delivered card showed is searched. These checks first remove what is clearly private:
+    - a private word (the rule for other model-written public questions) or a hidden
+      control or format character;
     - 4 words in a row copied from the owner's tasks, goals, feedback, earlier ideas or notes;
     - a whole open task title of 3 or more words;
-    - a number of 3 or more digits from the owner's tasks, goals or feedback;
+    - a number of 3 or more digits from the owner's tasks, goals, feedback or earlier ideas;
     - a name from those texts, unless the notes also use it: then it is a tool or topic.
     A shared topic word is fine. A one-word name looks like a tool name, so the owner
     decides on those when the card shows the question.
@@ -309,17 +311,21 @@ def research_question(value: object, packet: dict[str, Any]) -> str:
         text = public_knowledge_question(value.strip())
     except (KnowledgeError, PlanError):
         return ""
+    # The checks below read words only; hidden characters could carry text past them.
+    if any(unicodedata.category(char).startswith("C") for char in text):
+        return ""
     tasks = [task for task in packet.get("open_tasks") or [] if isinstance(task, dict)]
     earlier = [item for item in packet.get("previous_findings") or [] if isinstance(item, dict)]
+    # Earlier ideas were written from the owner's tasks and goals, so they count as the owner's text.
     personal = _texts(
         *(part for task in tasks for part in (task.get("title"), task.get("next_action"))),
         *(part for goal in packet.get("focus") or [] for part in (goal.get("title"), goal.get("text"))),
         *((item.get("feedback") or {}).get("text") for item in earlier),
+        *(item.get("statement") for item in earlier),
     )
     notes = _texts(
         *(part for source in packet.get("sources") or []
           for part in (source.get("title"), *(source.get("quotes") or {}).values())),
-        *(item.get("statement") for item in earlier),
     )
     words = _folded(text)
     joined = f" {' '.join(words)} "
@@ -468,6 +474,11 @@ def note_links(finding: dict[str, Any], sources: dict[str, Any]) -> list[str]:
     return links
 
 
+def web_question_line(question: str) -> str:
+    """The card line that shows the owner the exact web question before the tap."""
+    return f"<i>Tell me more searches the web for \u201c{escape(question)}\u201d.</i>"
+
+
 def idea_card(
     finding: dict[str, Any], proposal: dict[str, Any], card: dict[str, Any] | None,
     sources: dict[str, Any], *, web_search: bool = False,
@@ -482,7 +493,7 @@ def idea_card(
     question = (card or {}).get("research_question") if web_search else ""
     if question:
         # Shown before the tap, so the owner sees exactly what would leave mindMe.
-        footer.append(f"<i>Tell me more searches the web for \u201c{escape(question)}\u201d.</i>")
+        footer.append(web_question_line(question))
     if footer:
         lines += ["", *footer]
     return "\n".join(lines)

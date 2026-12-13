@@ -52,6 +52,7 @@ def idea():
         store=store, sources=lambda metadata: copy.deepcopy(data), generate=lambda packet: generated(),
         publish=lambda *args: {"status": "submitted", "pr_url": "https://github.com/example/mindVault/pull/2"},
         send=Mock(return_value=101), revision=lambda path: data["sources"][0]["revision"], clock=clock,
+        web_search=True,
     )
     loop.run(TODAY)
     sends: list = []
@@ -156,9 +157,20 @@ def test_an_uncertain_delivery_is_sent_again_from_the_saved_brief_without_paying
 
 def test_a_question_that_copies_private_text_is_not_searched(idea):
     # Saved by an earlier version: the check runs again before each search.
-    idea.store.state["deliveries"][KEY]["cards"]["F1"]["research_question"] = (
-        "How often has the operating procedure changed at other labs?"
-    )
+    copied = "How often has the operating procedure changed at other labs?"
+    record = idea.store.state["deliveries"][KEY]
+    record["cards"]["F1"]["research_question"] = copied
+    record["parts"][0]["text"] = record["parts"][0]["text"].replace(QUESTION, copied)
+    idea.follow.brief.return_value = {**BRIEF, "practices": [{"text": "Teams change one thing.", "source": 0}]}
+    idea.follow.more(KEY, "F1", TODAY)
+    idea.follow.research.assert_not_called()
+    assert "I did not search the web" in idea.sends[0][0]
+
+
+def test_a_question_the_card_did_not_show_is_never_searched(idea):
+    # For example, the card was made while web search was off, or by an older build.
+    record = idea.store.state["deliveries"][KEY]
+    record["parts"][0]["text"] = record["parts"][0]["text"].split("\n<i>Tell me more searches", 1)[0]
     idea.follow.brief.return_value = {**BRIEF, "practices": [{"text": "Teams change one thing.", "source": 0}]}
     idea.follow.more(KEY, "F1", TODAY)
     idea.follow.research.assert_not_called()

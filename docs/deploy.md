@@ -227,7 +227,8 @@ model deployment or Azure resource. It needs one new setting and one label:
 3. Publish `harness/` from the merged, clean checkout.
 4. Set `MINDME_IDEA_WEB_SEARCH=true` (Tell me more may search the web for the idea's
    one public question) with `az functionapp config appsettings set`. Leave
-   `MINDME_IDEA_ISSUE_REPO` unset to use `DIG_REPO`.
+   `MINDME_IDEA_ISSUE_REPO` unset to use `DIG_REPO`. Only cards made after this step
+   show a web question, and only a shown question is ever searched.
 5. Check `/api/health`, then `/help` and `/evolve` in Telegram. The next morning,
    check the overview and, if an idea is sent, Tell me more and Create GitHub issue.
 

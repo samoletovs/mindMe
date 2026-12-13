@@ -26,7 +26,7 @@ from briefing_state import BriefingStore
 from evolve_feedback import ReviewFeedback
 from execution_budget import execution_budget
 from telegram_format import escape, units
-from vault_evolve import LEGACY_TITLES, EvolveError, note_links, research_question
+from vault_evolve import LEGACY_TITLES, EvolveError, note_links, research_question, web_question_line
 
 log = logging.getLogger("mindMe.harness")
 
@@ -298,6 +298,13 @@ class IdeaFollowUp(ReviewFeedback):
         sources = {source["id"]: source for source in record["packet"]["sources"]}
         # Check again: the rules can be stricter now than on the day the idea was made.
         question = research_question(idea["research_question"], record["packet"])
+        # Search only for the exact question that the delivered card showed the owner. A
+        # card made while web search was off, or by an older build, shows none.
+        if question and not any(
+            part.get("finding") == finding["id"] and web_question_line(question) in (part.get("text") or "")
+            for part in record.get("parts") or []
+        ):
+            question = ""
         research = self.research(question) if self.research and question else None
         citations = clean_citations((research or {}).get("citations"))
         packet = {
