@@ -327,7 +327,7 @@ def test_transcribe_voice_resolves_retired_whisper_without_logging_content(monke
     monkeypatch.setattr(fa, "_transcription_client", lambda _: client)
     assert fa._transcribe_voice(b"synthetic", "audio/ogg") == "synthetic words"
     client.audio.transcriptions.create.assert_called_once_with(
-        model="gpt-4o-mini-transcribe", file=("voice.ogg", b"synthetic", "audio/ogg"),
+        model="gpt-transcribe", file=("voice.ogg", b"synthetic", "audio/ogg"),
         response_format="json", timeout=60,
     )
 

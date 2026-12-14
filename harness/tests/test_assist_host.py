@@ -60,7 +60,7 @@ def test_assist_transcription_preserves_mixed_language_and_usage_without_storage
     )
     result = fa._transcribe_task_audio(b"synthetic-audio", "audio/webm")
     arguments = client.audio.transcriptions.create.call_args.kwargs
-    assert arguments["model"] == "gpt-4o-mini-transcribe"
+    assert arguments["model"] == "gpt-transcribe"
     assert arguments["response_format"] == "json"
     assert "Russian" in arguments["prompt"] and "language" not in arguments
     assert arguments["file"] == ("voice.webm", b"synthetic-audio", "audio/webm")
@@ -70,8 +70,18 @@ def test_assist_transcription_preserves_mixed_language_and_usage_without_storage
     assert "Создай" not in caplog.text
 
 
+def test_assist_transcription_reports_no_tokens_for_duration_billed_models(monkeypatch):
+    # gpt-transcribe reports usage as audio seconds, not tokens.
+    client = model(monkeypatch)
+    client.audio.transcriptions.create.return_value = SimpleNamespace(
+        text="Add a task", language=None, usage=SimpleNamespace(type="duration", seconds=9.0),
+    )
+    result = fa._transcribe_task_audio(b"synthetic-audio", "audio/ogg")
+    assert result["usage"] == {"input_tokens": None, "output_tokens": None}
+
+
 @pytest.mark.parametrize("channel", ["assist", "telegram"])
-@pytest.mark.parametrize("deployment", ["gpt-4o-mini-transcribe", "synthetic-speech"])
+@pytest.mark.parametrize("deployment", ["gpt-transcribe", "synthetic-speech"])
 def test_transcription_uses_account_deployment_route_not_project_api(monkeypatch, channel, deployment):
     requests = []
 

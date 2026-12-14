@@ -407,7 +407,7 @@ class TaskAssist:
             raise TaskAssistError("assist_configuration_invalid")
         self.model_prices = self._model_prices(env)
         self.transcription_model = env.get(
-            "MINDME_ASSIST_TRANSCRIPTION_MODEL", "gpt-4o-mini-transcribe",
+            "MINDME_ASSIST_TRANSCRIPTION_MODEL", "gpt-transcribe",
         )
         if not isinstance(self.transcription_model, str) or not self.transcription_model or len(self.transcription_model) > 100:
             raise TaskAssistError("assist_configuration_invalid")

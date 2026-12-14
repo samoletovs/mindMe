@@ -108,7 +108,7 @@ configuration checks, not a live inference or deployment success claim.
 | `MINDME_ASSIST_MODEL` | `gpt-6-luna`, routine capture/detail/estimate/next/quick assistance |
 | `MINDME_ASSIST_PLANNER_MODEL` | `gpt-6-sol`, planning/resolution/learning |
 | `MINDME_ASSIST_ORCHESTRATOR_MODEL` | `gpt-6-sol`, complex chat fallback when Astra is unavailable |
-| `MINDME_ASSIST_TRANSCRIPTION_MODEL` | `gpt-4o-mini-transcribe`, English/Russian and mixed speech |
+| `MINDME_ASSIST_TRANSCRIPTION_MODEL` | `gpt-transcribe` (`2026-07-28`), English/Russian and mixed speech; usage is reported as audio seconds |
 | `MINDME_ASSIST_MODEL_PRICES_JSON` | `{}`; per-deployment positive `input_eur_per_1m` / `output_eur_per_1m`; conservative fallback EUR 10 / 50 per million tokens, not an advertised model tariff |
 | `MINDME_ASSIST_TRANSCRIPTION_EUR_PER_MINUTE` | `0.006`; positive estimated EUR/minute, measured validated audio duration |
 | `MINDME_ASSIST_MAX_OUTPUT_TOKENS` | `2400`; bounded `128`-`4000`, shared by reservation and the SDK request |
@@ -148,7 +148,7 @@ az functionapp config appsettings set -g foundrylab-rg -n func-mindme-ymcptc `
   --settings MINDME_ASSIST_AUTO_APPLY=true MINDME_ASSIST_MONTHLY_EUR=12 `
   MINDME_ASSIST_MODEL=gpt-6-luna MINDME_ASSIST_PLANNER_MODEL=gpt-6-sol `
   MINDME_ASSIST_ORCHESTRATOR_MODEL=gpt-6-sol `
-  MINDME_ASSIST_TRANSCRIPTION_MODEL=gpt-4o-mini-transcribe `
+  MINDME_ASSIST_TRANSCRIPTION_MODEL=gpt-transcribe `
   MINDME_ASSIST_TRANSCRIPTION_EUR_PER_MINUTE=0.006 `
   "MINDME_ASSIST_MODEL_PRICES_JSON={}" `
   MINDME_ASSIST_MAX_OUTPUT_TOKENS=2400 --output none
