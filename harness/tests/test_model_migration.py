@@ -28,13 +28,16 @@ OWNED = [
 
 
 def _retiring(text: str) -> list[str]:
-    # Transcription models follow a separate, later retirement and are out of scope.
-    return [hit for hit in RETIRING.findall(text) if not hit.endswith("-transcribe")]
+    # gpt-4o-mini-transcribe retires 2027-06-15 as well; gpt-transcribe replaced it.
+    return RETIRING.findall(text)
 
 
 def test_retiring_pattern_catches_every_retiring_family():
-    sample = "gpt-4o gpt-4o-mini gpt-4.1 gpt-4.1-mini gpt-4.1-nano o3 o4-mini o3-mini gpt-4o-mini-transcribe"
-    assert _retiring(sample) == ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "o3", "o4-mini", "o3-mini"]
+    sample = "gpt-4o gpt-4o-mini gpt-4.1 gpt-4.1-mini gpt-4.1-nano o3 o4-mini o3-mini gpt-4o-mini-transcribe gpt-transcribe"
+    assert _retiring(sample) == [
+        "gpt-4o", "gpt-4o-mini", "gpt-4.1", "gpt-4.1-mini", "gpt-4.1-nano", "o3", "o4-mini", "o3-mini",
+        "gpt-4o-mini-transcribe",
+    ]
 
 
 @pytest.mark.parametrize("path", OWNED, ids=lambda path: str(path.relative_to(ROOT)))
