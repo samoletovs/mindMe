@@ -1499,7 +1499,7 @@ def _transcribe_task_audio(audio: bytes, mime: str) -> dict:
     media_type = mime.split(";", 1)[0].strip().lower()
     if media_type not in {"audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"}:
         raise TaskError("assist_audio_invalid")
-    deployment = os.environ.get("MINDME_ASSIST_TRANSCRIPTION_MODEL", "gpt-4o-mini-transcribe").strip()
+    deployment = os.environ.get("MINDME_ASSIST_TRANSCRIPTION_MODEL", "gpt-transcribe").strip()
     if not deployment:
         raise TaskError("model_unavailable")
     result = _transcription_client(deployment).audio.transcriptions.create(
@@ -2015,7 +2015,7 @@ def _transcribe_voice(audio_bytes: bytes, mime_type: str = "audio/ogg") -> str |
     if not deployment:
         return None
     if deployment == "whisper":
-        deployment = "gpt-4o-mini-transcribe"
+        deployment = "gpt-transcribe"
     sub = (mime_type or "audio/ogg").split("/")[-1].split(";")[0].strip().lower()
     ext = _VOICE_EXT_MAP.get(sub, "ogg")
     with tracer.start_as_current_span(

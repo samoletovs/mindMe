@@ -1073,6 +1073,18 @@ def voice_subject(monkeypatch, transcribe=None):
     return subject, transcriptions
 
 
+def test_voice_accepts_duration_billed_transcription_without_token_counts(monkeypatch):
+    # gpt-transcribe reports audio seconds instead of tokens; voice is priced by duration.
+    subject, _ = voice_subject(monkeypatch, transcribe=lambda _audio, _mime: {
+        "text": "A synthetic spoken request", "language": "en",
+        "usage": {"input_tokens": None, "output_tokens": None},
+    })
+    assert subject.voice(b"synthetic-audio", "audio/ogg", REQUEST_ID, TODAY) == {
+        "text": "A synthetic spoken request", "language": "en", "duration_s": 9.5,
+    }
+    assert subject.usage(TODAY)["monthly_used"] == pytest.approx(0.00095)
+
+
 def test_settled_voice_marker_refuses_replay_but_is_reclaimed_by_retention(monkeypatch):
     from task_assist_state import request_key
     subject, transcriptions = voice_subject(monkeypatch)
