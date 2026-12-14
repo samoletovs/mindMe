@@ -1923,9 +1923,9 @@ def _capture_category_suggestion(text: str) -> str | None:
 
 # --- Voice capture helpers --------------------------------------------------
 # Voice notes arrive as Telegram `voice` / `audio` messages. We resolve the
-# file_id → download bytes → transcribe via Whisper (Azure AI Foundry). Both
-# helpers degrade gracefully: the webhook falls back to raw forwarding if
-# AZURE_OPENAI_WHISPER_DEPLOYMENT is unset or any step fails.
+# file_id → download bytes → transcribe via the speech-to-text deployment
+# (Azure AI Foundry). Both helpers degrade gracefully: the webhook falls back to
+# raw forwarding if no transcription deployment is set or any step fails.
 #
 # Hard Rule 1/8/9: token-bearing Telegram URLs are never logged; transcript
 # content never appears in logs or span attributes.

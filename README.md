@@ -34,7 +34,7 @@ records are needed to explain the flow.
 | **Morning briefing** | Daily at **07:30 UTC** | Selected dashboard text, previous day's journal summary, vault counts, open ideas/tasks, optional weather |
 | **Daily idea** | After the morning briefing (`knowledge` section) | At most one idea that helps an open task or project, or nothing. **Tell me more** researches it; the details can become a GitHub issue. See [Daily idea](#daily-idea) |
 | **Quick capture** | `/note`, `/idea`, `/task`, `/diary`, capture prefixes, or a URL | Forwarded to **memex**, which owns storage and review; ordinary text is conversation, not capture |
-| **Voice capture** | Voice/audio message | Forwarded to memex; local transcription requires `AZURE_OPENAI_WHISPER_DEPLOYMENT` |
+| **Voice capture** | Voice/audio message | Forwarded to memex; local transcription requires `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` (legacy name: `AZURE_OPENAI_WHISPER_DEPLOYMENT`) |
 | **Vault status / daily summary** | `/status`, `/summary` | Counts, focus, journal summary, and mirror-freshness warnings |
 | **Weekly review** | `/review`; Sunday **18:00 UTC** | With action briefing enabled: one decision brief, dated follow-through and up to three individually approved actions. Otherwise the original checklist/nudge |
 | **Briefing customization** | `/briefing [sections]` | Telegram slash command → `system/mindme/briefing-prefs.json` in `personal-os/` |
