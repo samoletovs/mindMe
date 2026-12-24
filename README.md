@@ -77,7 +77,8 @@ Telegram's private state; making a task from a source still needs an exact previ
 and explicit approval. This is application behavior, not evidence that the planned
 `vault.naurolabs.com` origin or domain cutover is deployed.
 
-Use `/briefing time 08:15` to set the morning delivery minute in 24-hour UTC time.
+Use `/briefing time 08:15` to set the morning delivery time in 24-hour UTC time.
+The briefing runs once per UTC day. If the timer is late, it still runs up to 60 minutes after that time.
 The default remains `07:30` UTC. Invalid times do not change the saved preference.
 
 ### Telegram voice
@@ -458,7 +459,7 @@ those checks separately.
 │                                                  │
 │  Function App (Python, Flex Consumption)         │
 │   ├─ telegram_webhook        (HTTP)              │
-│   ├─ morning_briefing_timer  (07:30 UTC)         │
+│   ├─ morning_briefing_timer  (07:30 UTC default) │
 │   ├─ weekly_review_timer    (Sun 18:00 UTC)      │
 │   ├─ reaper_poll_timer      (every 30 minutes)   │
 │   ├─ capture forwarding → memex                │
