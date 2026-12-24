@@ -31,13 +31,13 @@ records are needed to explain the flow.
 
 | Capability | Trigger | Channel |
 |---|---|---|
-| **Morning briefing** | Daily at **07:30 UTC** | Selected dashboard text, previous day's journal summary, vault counts, open ideas/tasks, optional weather |
+| **Morning briefing** | Daily at the configured UTC time (**07:30 UTC** by default) | Selected dashboard text, previous day's journal summary, vault counts, open ideas/tasks, optional weather |
 | **Daily idea** | After the morning briefing (`knowledge` section) | At most one idea that helps an open task or project, or nothing. **Tell me more** researches it; the details can become a GitHub issue. See [Daily idea](#daily-idea) |
 | **Quick capture** | `/note`, `/idea`, `/task`, `/diary`, capture prefixes, or a URL | Forwarded to **memex**, which owns storage and review; ordinary text is conversation, not capture |
 | **Voice capture** | Voice/audio message | Forwarded to memex; local transcription requires `AZURE_OPENAI_TRANSCRIPTION_DEPLOYMENT` (legacy name: `AZURE_OPENAI_WHISPER_DEPLOYMENT`) |
 | **Vault status / daily summary** | `/status`, `/summary` | Counts, focus, journal summary, and mirror-freshness warnings |
 | **Weekly review** | `/review`; Sunday **18:00 UTC** | With action briefing enabled: one decision brief, dated follow-through and up to three individually approved actions. Otherwise the original checklist/nudge |
-| **Briefing customization** | `/briefing [sections]` | Telegram slash command → `system/mindme/briefing-prefs.json` in `personal-os/` |
+| **Briefing customization** | `/briefing [sections]`; `/briefing time HH:MM` | Telegram slash command → `system/mindme/briefing-prefs.json` in `personal-os/` |
 | **Vault questions** | Ordinary conversation | Foundry can list recent research/notes/ideas/wiki files and read one allowed markdown file |
 | **Deep research** | `/dig <question>` | Creates a research issue in mindVault; downstream Copilot workflows produce the report |
 | **Markets brief and price alerts** (opt-in, `MINDME_MARKETS_ENABLED`) | Sunday 18:00 UTC after the weekly review; one morning note only when a rule fires; `/markets`, `/alerts`, `/watch`, `/unwatch`, `/alert` | ECB deposit rate and next decision, EUR/USD, Latvian savings bond offers, the S&P 500, a global UCITS ETF and your watchlist. Dip-rule, bond-rate and price-alert notes. Information only, never orders. See [docs/markets.md](docs/markets.md) |
@@ -76,6 +76,9 @@ and weekly digests with an authenticated evidence reader. Review feedback reuses
 Telegram's private state; making a task from a source still needs an exact preview
 and explicit approval. This is application behavior, not evidence that the planned
 `vault.naurolabs.com` origin or domain cutover is deployed.
+
+Use `/briefing time 08:15` to set the morning delivery minute in 24-hour UTC time.
+The default remains `07:30` UTC. Invalid times do not change the saved preference.
 
 ### Telegram voice
 
