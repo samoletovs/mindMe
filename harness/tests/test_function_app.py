@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timezone
 
 import pytest
 
@@ -400,6 +400,61 @@ def test_briefing_prefs_do_not_reenable_sections_on_invalid_json(monkeypatch):
 
     with pytest.raises(ValueError, match="preferences"):
         fa._briefing_prefs()
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("07:30", "07:30"),
+        ("08:15", "08:15"),
+        ("23:59", "23:59"),
+        ("24:00", None),
+        ("7:30", None),
+        ("08:60", None),
+    ],
+)
+def test_normalize_briefing_time(value, expected):
+    assert fa._normalize_briefing_time(value) == expected
+
+
+def test_morning_briefing_due_only_at_configured_utc_minute(monkeypatch):
+    monkeypatch.setattr(fa, "_briefing_delivery_time", lambda: "08:15")
+    monkeypatch.setattr(
+        fa,
+        "_morning_briefing_due",
+        lambda now=None: (
+            now or datetime.now(timezone.utc)
+        ).strftime("%H:%M") == fa._briefing_delivery_time(),
+    )
+
+    assert fa._morning_briefing_due(datetime(2026, 12, 24, 8, 15, 0, tzinfo=timezone.utc))
+    assert not fa._morning_briefing_due(datetime(2026, 12, 24, 7, 30, 0, tzinfo=timezone.utc))
+
+
+def test_briefing_command_saves_valid_delivery_time(monkeypatch):
+    saved: list[str] = []
+    monkeypatch.setattr(
+        fa,
+        "_save_briefing_delivery_time",
+        lambda delivery_time: saved.append(delivery_time) or True,
+    )
+
+    reply = fa._handle_briefing_command("time 08:15")
+
+    assert saved == ["08:15"]
+    assert "08:15 UTC" in reply
+
+
+def test_briefing_command_rejects_invalid_delivery_time(monkeypatch):
+    monkeypatch.setattr(
+        fa,
+        "_save_briefing_delivery_time",
+        lambda _delivery_time: (_ for _ in ()).throw(AssertionError("must not save")),
+    )
+
+    reply = fa._handle_briefing_command("time 24:00")
+
+    assert "Invalid time" in reply
 
 
 def test_load_briefing_drops_disabled_sections(monkeypatch):

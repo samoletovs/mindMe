@@ -8,7 +8,7 @@ Endpoints
 ---------
 - GET   /                       redirect to /api/tasks
 - POST  /api/telegram_webhook    Telegram update receiver (replaces long-poll)
-- TIMER 0 30 7 * * *             morning_briefing_timer (07:30 UTC)
+- TIMER 0 * * * * *               morning_briefing_timer (UTC; configured time)
 - TIMER 0 0 18 * * 0             weekly_review_timer (Sun 18:00 UTC, review nudge)
 - GET   /api/health              uptime probe
 - POST  /api/tools/briefing_context  Foundry agent tool: get_briefing_context()
@@ -2742,6 +2742,7 @@ def _fetch_open_loops() -> dict:
 # unreadable preferences must never re-enable sections the owner switched off.
 
 _BRIEFING_PREFS_BLOB = "system/mindme/briefing-prefs.json"
+_DEFAULT_BRIEFING_TIME = "07:30"
 
 # name -> (help text, snapshot keys the section owns)
 _BRIEFING_SECTIONS: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -2784,18 +2785,41 @@ def _normalize_briefing_sections(sections: object) -> list[str]:
     return [name for name in names if name in chosen]
 
 
-def _briefing_prefs() -> list[str]:
-    """Enabled sections; only an absent preferences document uses the default."""
+def _normalize_briefing_time(value: object) -> str | None:
+    """Return a strict 24-hour UTC HH:MM value, or None when invalid."""
+    if not isinstance(value, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", value):
+        return None
+    return value
+
+
+def _briefing_prefs_document() -> dict:
+    """Read one briefing preference document with a safe default time."""
     raw = _read_os_text(_BRIEFING_PREFS_BLOB)
     if not raw:
-        return list(_briefing_section_names())
+        return {"sections": list(_briefing_section_names()), "time": _DEFAULT_BRIEFING_TIME}
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
         raise ValueError("Briefing preferences are unreadable") from None
     if not isinstance(data, dict) or not isinstance(data.get("sections"), list):
         raise ValueError("Invalid briefing preferences")
-    return _normalize_briefing_sections(data.get("sections"))
+    delivery_time = _normalize_briefing_time(data.get("time"))
+    if "time" in data and delivery_time is None:
+        raise ValueError("Invalid briefing preferences")
+    return {
+        "sections": _normalize_briefing_sections(data.get("sections")),
+        "time": delivery_time or _DEFAULT_BRIEFING_TIME,
+    }
+
+
+def _briefing_prefs() -> list[str]:
+    """Enabled sections; only an absent preferences document uses the default."""
+    return _briefing_prefs_document()["sections"]
+
+
+def _briefing_delivery_time() -> str:
+    """Configured morning delivery time in UTC; no preference means 07:30 UTC."""
+    return _briefing_prefs_document()["time"]
 
 
 def _save_briefing_prefs(sections: list[str]) -> bool:
@@ -2803,7 +2827,33 @@ def _save_briefing_prefs(sections: list[str]) -> bool:
 
     Hard Rule 1/9: only the section count is logged — never Personal OS content.
     """
-    payload = json.dumps({"sections": _normalize_briefing_sections(sections)})
+    try:
+        delivery_time = _briefing_delivery_time()
+    except ValueError:
+        delivery_time = _DEFAULT_BRIEFING_TIME
+    return _save_briefing_preferences(sections, delivery_time)
+
+
+def _save_briefing_delivery_time(delivery_time: str) -> bool:
+    """Persist the UTC delivery time while preserving the current sections."""
+    normalized = _normalize_briefing_time(delivery_time)
+    if normalized is None:
+        return False
+    try:
+        sections = _briefing_prefs()
+    except ValueError:
+        sections = list(_briefing_section_names())
+    return _save_briefing_preferences(sections, normalized)
+
+
+def _save_briefing_preferences(sections: list[str], delivery_time: str) -> bool:
+    normalized_time = _normalize_briefing_time(delivery_time)
+    if normalized_time is None:
+        return False
+    payload = json.dumps({
+        "sections": _normalize_briefing_sections(sections),
+        "time": normalized_time,
+    })
     try:
         _os_container_client().get_blob_client(_BRIEFING_PREFS_BLOB).upload_blob(
             payload.encode("utf-8"), overwrite=True
@@ -2835,12 +2885,15 @@ def _briefing_settings_text(sections: list[str]) -> str:
         + (_MARKETS_SECTION_HELP if name == "markets" else _BRIEFING_SECTIONS[name][0])
         for name in _briefing_section_names()
     ]
+    delivery_time = _briefing_delivery_time()
     return (
         "🌅 Morning briefing sections\n"
         + "\n".join(lines)
+        + f"\n\nMorning time: {delivery_time} UTC"
         + "\n\nChoose sections: /briefing focus goals weather\n"
         "Remove one: /briefing -weather · Add one: /briefing +weather\n"
         "All sections: /briefing all · Reset: /briefing reset\n"
+        "Set delivery time: /briefing time 08:15\n"
         "Read full details: /briefing details (needs action briefings enabled)."
     )
 
@@ -2861,6 +2914,18 @@ def _handle_briefing_command(argument: str) -> str:
     arg = (argument or "").strip()
     if not arg:
         return _briefing_settings_text(_briefing_prefs())
+    if arg.lower().startswith("time"):
+        parts = arg.split()
+        if len(parts) == 1:
+            return f"Morning time: {_briefing_delivery_time()} UTC\nSet it: /briefing time 08:15"
+        if len(parts) != 2:
+            return "Use /briefing time 08:15 for a 24-hour UTC time."
+        delivery_time = _normalize_briefing_time(parts[1])
+        if delivery_time is None:
+            return "Invalid time. Use /briefing time 08:15 for a 24-hour UTC time."
+        if not _save_briefing_delivery_time(delivery_time):
+            return "I could not save your briefing time. Please try again later."
+        return f"🌅 Briefing time updated to {delivery_time} UTC."
     if arg.lower() == "details":
         return "Turn on action briefings to use /briefing details. Your preferences are unchanged."
 
@@ -3827,14 +3892,23 @@ def _briefing_seed(sections: list[str]) -> str:
 _MORNING_RUN_SECONDS = 285
 
 
+def _morning_briefing_due(now: datetime | None = None) -> bool:
+    """Return whether the configured UTC delivery time matches this minute."""
+    if now is None:
+        now = datetime.now(timezone.utc)
+    return now.strftime("%H:%M") == _briefing_delivery_time()
+
+
 @app.function_name(name="morning_briefing_timer")
 @app.timer_trigger(
-    schedule="0 30 7 * * *",
+    schedule="0 * * * * *",
     arg_name="timer",
     run_on_startup=False,
     use_monitor=True,
 )
 def morning_briefing_timer(timer: func.TimerRequest) -> None:
+    if not _morning_briefing_due():
+        return
     if not _daily_evolve_enabled():
         markets = _markets_morning()
         try:

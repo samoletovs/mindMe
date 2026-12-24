@@ -49,7 +49,7 @@ compare-and-swap writes.
 | Function | Trigger | Who may call it | Purpose |
 |---|---|---|---|
 | `telegram_webhook` | `POST /api/telegram_webhook` | Telegram, proven by the `X-Telegram-Bot-Api-Secret-Token` header; then only the allow-listed chat | Every update: commands, captures, voice notes, button taps |
-| `morning_briefing_timer` | `0 30 7 * * *` (UTC) | timer | The morning briefing; also the daily knowledge review and the markets check when enabled |
+| `morning_briefing_timer` | `0 * * * * *` (UTC) | timer | Polls every minute; runs the briefing only at the configured UTC morning time (`07:30` by default), with the daily knowledge review and markets check |
 | `weekly_review_timer` | `0 0 18 * * 0` (Sunday, UTC) | timer | The weekly review (a plain nudge unless the action briefing is on), then the markets block when enabled |
 | `reaper_poll_timer` | `0 */30 * * * *` (UTC) | timer | Polls GitHub for finished Copilot-agent PRs and dispatches the existing reaper workflow ([github_reapers.py](harness/github_reapers.py)) |
 | `health` | `GET /api/health` | anonymous | Liveness probe only; it checks no dependency |
@@ -208,9 +208,10 @@ These are enforced by tests where they can be. [AGENTS.md](AGENTS.md) has the fu
 
 ## 6. Worked examples
 
-### 6.1 The 07:30 morning run
+### 6.1 The configured morning run
 
-`morning_briefing_timer` fires at 07:30 UTC.
+`morning_briefing_timer` polls every minute and fires the morning workflow only
+when UTC HH:MM matches `/briefing time` (`07:30` by default).
 
 - With `MINDME_DAILY_EVOLVE_ENABLED` off it only calls `_deliver_morning_briefing()`.
 - With it on, the run is nested budgets: **285 s** for the run, **75 s** for the briefing,

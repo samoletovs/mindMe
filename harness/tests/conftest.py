@@ -53,3 +53,5 @@ def isolate_harness_services(monkeypatch):
     monkeypatch.setattr(function_app, "_http_client", unexpected_io)
     monkeypatch.setattr(function_app, "_os_container_client", unexpected_io)
     monkeypatch.setattr(function_app, "_foundry", unexpected_io)
+    monkeypatch.setattr(function_app, "_briefing_delivery_time", lambda: "07:30")
+    monkeypatch.setattr(function_app, "_morning_briefing_due", lambda now=None: True)
