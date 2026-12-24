@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from types import SimpleNamespace
 
 import pytest
 
@@ -417,18 +418,141 @@ def test_normalize_briefing_time(value, expected):
     assert fa._normalize_briefing_time(value) == expected
 
 
-def test_morning_briefing_due_only_at_configured_utc_minute(monkeypatch):
-    monkeypatch.setattr(fa, "_briefing_delivery_time", lambda: "08:15")
-    monkeypatch.setattr(
-        fa,
-        "_morning_briefing_due",
-        lambda now=None: (
-            now or datetime.now(timezone.utc)
-        ).strftime("%H:%M") == fa._briefing_delivery_time(),
-    )
+class _FakeBriefingStorage:
+    """In-memory personal-os container for the real preference and run-marker code."""
 
-    assert fa._morning_briefing_due(datetime(2026, 12, 24, 8, 15, 0, tzinfo=timezone.utc))
-    assert not fa._morning_briefing_due(datetime(2026, 12, 24, 7, 30, 0, tzinfo=timezone.utc))
+    def __init__(self):
+        self.blobs: dict[str, bytes] = {}
+        self.error: Exception | None = None
+
+    def get_blob_client(self, name):
+        def download_blob(**_kwargs):
+            if self.error:
+                raise self.error
+            if name not in self.blobs:
+                raise fa.ResourceNotFoundError("absent")
+            return SimpleNamespace(readall=lambda: self.blobs[name])
+
+        def upload_blob(data, overwrite):
+            assert overwrite
+            if self.error:
+                raise self.error
+            self.blobs[name] = data
+
+        return SimpleNamespace(download_blob=download_blob, upload_blob=upload_blob)
+
+
+# Captured at import, before the autouse fixture replaces them.
+_REAL_DELIVERY_TIME = fa._briefing_delivery_time
+_REAL_CLAIM_MORNING_RUN = fa._claim_morning_run
+
+
+@pytest.fixture
+def briefing_storage(monkeypatch):
+    storage = _FakeBriefingStorage()
+    monkeypatch.setattr(fa, "_os_container_client", lambda: storage)
+    monkeypatch.setattr(fa, "_briefing_delivery_time", _REAL_DELIVERY_TIME)
+    monkeypatch.setattr(fa, "_claim_morning_run", _REAL_CLAIM_MORNING_RUN)
+    return storage
+
+
+def _utc(day, hour, minute, second=0):
+    return datetime(2026, 12, day, hour, minute, second, tzinfo=timezone.utc)
+
+
+def _store_prefs(storage, text):
+    storage.blobs[fa._BRIEFING_PREFS_BLOB] = text.encode()
+
+
+def test_morning_run_claims_each_day_once_from_the_configured_time(briefing_storage):
+    _store_prefs(briefing_storage, '{"sections": ["focus"], "time": "08:15"}')
+
+    assert not fa._claim_morning_run(_utc(24, 7, 30))
+    assert not fa._claim_morning_run(_utc(24, 8, 14, 59))
+    assert fa._claim_morning_run(_utc(24, 8, 15))
+    assert not fa._claim_morning_run(_utc(24, 8, 15, 30))
+    assert not fa._claim_morning_run(_utc(24, 8, 16))
+    assert fa._claim_morning_run(_utc(25, 8, 15))
+
+
+def test_morning_run_catches_up_after_missed_ticks_but_not_all_day(briefing_storage):
+    assert not fa._claim_morning_run(_utc(24, 8, 30))
+    assert fa._claim_morning_run(_utc(24, 8, 29, 59))
+
+
+def test_morning_run_catches_up_across_midnight(briefing_storage):
+    _store_prefs(briefing_storage, '{"sections": ["focus"], "time": "23:59"}')
+
+    assert fa._claim_morning_run(_utc(25, 0, 5))
+    assert not fa._claim_morning_run(_utc(25, 0, 6))
+    assert fa._claim_morning_run(_utc(25, 23, 59))
+
+
+def test_changing_the_time_after_delivery_does_not_repeat_the_day(briefing_storage):
+    assert fa._claim_morning_run(_utc(24, 7, 30))
+    assert fa._save_briefing_delivery_time("08:15")
+
+    assert not fa._claim_morning_run(_utc(24, 8, 15))
+    assert fa._claim_morning_run(_utc(25, 8, 15))
+
+
+def test_moving_the_time_back_across_midnight_does_not_repeat(briefing_storage):
+    _store_prefs(briefing_storage, '{"sections": ["focus"], "time": "00:10"}')
+    assert fa._claim_morning_run(_utc(25, 0, 10))
+    assert fa._save_briefing_delivery_time("23:50")
+
+    assert not fa._claim_morning_run(_utc(25, 0, 15))
+
+
+def test_unreadable_preferences_run_once_at_the_default_time(briefing_storage):
+    _store_prefs(briefing_storage, "{not json")
+
+    assert not fa._claim_morning_run(_utc(24, 6, 0))
+    assert fa._claim_morning_run(_utc(24, 7, 30))
+    assert not fa._claim_morning_run(_utc(24, 7, 31))
+
+
+def test_storage_error_leaves_the_morning_run_for_the_next_tick(briefing_storage):
+    briefing_storage.error = fa.AzureError("down")
+    with pytest.raises(fa.AzureError):
+        fa._claim_morning_run(_utc(24, 7, 30))
+
+    briefing_storage.error = None
+    assert fa._claim_morning_run(_utc(24, 7, 31))
+
+
+def test_morning_timer_does_nothing_when_the_run_is_not_claimed(monkeypatch):
+    monkeypatch.setattr(fa, "_claim_morning_run", lambda: False)
+    monkeypatch.setattr(fa, "_markets_morning", lambda: pytest.fail("must not run"))
+    monkeypatch.setattr(fa, "_run_morning_briefing", lambda _markets: pytest.fail("must not run"))
+
+    fa.morning_briefing_timer(None)
+
+
+def test_setting_the_time_keeps_disabled_sections(briefing_storage):
+    _store_prefs(briefing_storage, '{"sections": ["focus"]}')
+
+    assert "08:15 UTC" in fa._handle_briefing_command("time 08:15")
+    assert fa._briefing_prefs() == ["focus"]
+    assert fa._briefing_delivery_time() == "08:15"
+
+
+def test_setting_the_time_never_overwrites_unreadable_preferences(briefing_storage):
+    _store_prefs(briefing_storage, "{not json")
+
+    assert "did not change" in fa._handle_briefing_command("time 08:15")
+    assert briefing_storage.blobs[fa._BRIEFING_PREFS_BLOB] == b"{not json"
+
+
+@pytest.mark.parametrize("command", ["time 08:15", "focus"])
+def test_briefing_command_reports_a_storage_error(briefing_storage, command):
+    briefing_storage.error = fa.AzureError("down")
+
+    assert "could not save" in fa._handle_briefing_command(command)
+
+
+def test_briefing_command_does_not_treat_other_words_as_time():
+    assert "unknown section: timezone" in fa._handle_briefing_command("timezone")
 
 
 def test_briefing_command_saves_valid_delivery_time(monkeypatch):

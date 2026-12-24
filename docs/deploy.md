@@ -1011,8 +1011,13 @@ $resp = az rest --method post `
   --body '{}'
 ```
 
-(The manual invoke will send a real Telegram message to the allowlisted chat.
-Be ready for it.)
+(The manual invoke sends a real Telegram message to the allowlisted chat, but only
+within 60 minutes after the configured briefing time and only if that day has not run.
+At any other time it does nothing; send `/briefing now` instead.)
+
+The first deploy that includes `system/mindme/morning-run.txt` has no record of an
+earlier run. Do not publish it within 60 minutes after the briefing time, or that day's
+briefing is sent twice.
 
 ## Rolling back if something goes wrong
 
