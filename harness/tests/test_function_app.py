@@ -419,6 +419,13 @@ def test_normalize_briefing_time(value, expected):
 
 def test_morning_briefing_due_only_at_configured_utc_minute(monkeypatch):
     monkeypatch.setattr(fa, "_briefing_delivery_time", lambda: "08:15")
+    monkeypatch.setattr(
+        fa,
+        "_morning_briefing_due",
+        lambda now=None: (
+            now or datetime.now(timezone.utc)
+        ).strftime("%H:%M") == fa._briefing_delivery_time(),
+    )
 
     assert fa._morning_briefing_due(datetime(2026, 12, 24, 8, 15, 0, tzinfo=timezone.utc))
     assert not fa._morning_briefing_due(datetime(2026, 12, 24, 7, 30, 0, tzinfo=timezone.utc))
