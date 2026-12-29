@@ -2742,6 +2742,7 @@ def _fetch_open_loops() -> dict:
 # unreadable preferences must never re-enable sections the owner switched off.
 
 _BRIEFING_PREFS_BLOB = "system/mindme/briefing-prefs.json"
+_MORNING_RUN_BLOB = "system/mindme/morning-run.txt"
 _DEFAULT_BRIEFING_TIME = "07:30"
 
 # name -> (help text, snapshot keys the section owns)
@@ -2830,19 +2831,28 @@ def _save_briefing_prefs(sections: list[str]) -> bool:
     try:
         delivery_time = _briefing_delivery_time()
     except ValueError:
+        # The owner chose the sections explicitly; only the unreadable time is reset.
         delivery_time = _DEFAULT_BRIEFING_TIME
+    except AzureError as exc:
+        log.warning("briefing prefs read failed error=%s", type(exc).__name__)
+        return False
     return _save_briefing_preferences(sections, delivery_time)
 
 
 def _save_briefing_delivery_time(delivery_time: str) -> bool:
-    """Persist the UTC delivery time while preserving the current sections."""
+    """Persist the UTC delivery time while preserving the current sections.
+
+    Raises ValueError when the stored preferences are unreadable: saving would
+    re-enable sections the owner switched off.
+    """
     normalized = _normalize_briefing_time(delivery_time)
     if normalized is None:
         return False
     try:
         sections = _briefing_prefs()
-    except ValueError:
-        sections = list(_briefing_section_names())
+    except AzureError as exc:
+        log.warning("briefing prefs read failed error=%s", type(exc).__name__)
+        return False
     return _save_briefing_preferences(sections, normalized)
 
 
@@ -2914,8 +2924,8 @@ def _handle_briefing_command(argument: str) -> str:
     arg = (argument or "").strip()
     if not arg:
         return _briefing_settings_text(_briefing_prefs())
-    if arg.lower().startswith("time"):
-        parts = arg.split()
+    parts = arg.split()
+    if parts[0].lower() == "time":
         if len(parts) == 1:
             return f"Morning time: {_briefing_delivery_time()} UTC\nSet it: /briefing time 08:15"
         if len(parts) != 2:
@@ -2923,7 +2933,15 @@ def _handle_briefing_command(argument: str) -> str:
         delivery_time = _normalize_briefing_time(parts[1])
         if delivery_time is None:
             return "Invalid time. Use /briefing time 08:15 for a 24-hour UTC time."
-        if not _save_briefing_delivery_time(delivery_time):
+        try:
+            saved = _save_briefing_delivery_time(delivery_time)
+        except ValueError:
+            return (
+                "I could not read your briefing settings, so I did not change them. "
+                "Choose your sections again first, for example /briefing focus goals. "
+                "Then set the time."
+            )
+        if not saved:
             return "I could not save your briefing time. Please try again later."
         return f"🌅 Briefing time updated to {delivery_time} UTC."
     if arg.lower() == "details":
@@ -3892,11 +3910,46 @@ def _briefing_seed(sections: list[str]) -> str:
 _MORNING_RUN_SECONDS = 285
 
 
-def _morning_briefing_due(now: datetime | None = None) -> bool:
-    """Return whether the configured UTC delivery time matches this minute."""
-    if now is None:
-        now = datetime.now(timezone.utc)
-    return now.strftime("%H:%M") == _briefing_delivery_time()
+# A late or missed tick still delivers inside this window. After it, the day is skipped.
+_MORNING_CATCH_UP = timedelta(minutes=60)
+
+
+def _morning_run_due(now: datetime) -> date | None:
+    """The scheduled UTC day whose delivery window contains `now`, or None."""
+    try:
+        delivery_time = _briefing_delivery_time()
+    except ValueError:
+        # The run itself tells the owner that the preferences are unreadable.
+        delivery_time = _DEFAULT_BRIEFING_TIME
+    hour, minute = map(int, delivery_time.split(":"))
+    scheduled = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
+    if scheduled > now:
+        # A late-evening time can still be inside its window after midnight.
+        scheduled -= timedelta(days=1)
+    return scheduled.date() if now - scheduled < _MORNING_CATCH_UP else None
+
+
+def _claim_morning_run(now: datetime | None = None) -> bool:
+    """Return True once per scheduled UTC day, and record the day before it runs.
+
+    The Functions host never overlaps runs of one timer, so read-then-write is
+    enough. Recording first means a failed run reports itself and does not repeat.
+    A storage error raises: the run fails visibly and the next tick tries again.
+    """
+    scheduled = _morning_run_due(now or datetime.now(timezone.utc))
+    if scheduled is None:
+        return False
+    try:
+        last_run = date.fromisoformat(_read_os_text(_MORNING_RUN_BLOB))
+    except ValueError:
+        last_run = date.min
+    # A later day can already be recorded when the owner moves the time across midnight.
+    if last_run >= scheduled:
+        return False
+    _os_container_client().get_blob_client(_MORNING_RUN_BLOB).upload_blob(
+        scheduled.isoformat().encode("utf-8"), overwrite=True
+    )
+    return True
 
 
 @app.function_name(name="morning_briefing_timer")
@@ -3907,7 +3960,7 @@ def _morning_briefing_due(now: datetime | None = None) -> bool:
     use_monitor=True,
 )
 def morning_briefing_timer(timer: func.TimerRequest) -> None:
-    if not _morning_briefing_due():
+    if not _claim_morning_run():
         return
     if not _daily_evolve_enabled():
         markets = _markets_morning()

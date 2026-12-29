@@ -75,7 +75,7 @@ SDK telemetry regression alongside any tracing changes.
 - "run the tests" → `make test` from the repo root (or `python -m pytest -q`). It is offline and needs no secrets; it says nothing about live behaviour.
 - "update the agent/tool contract" → edit `agent/openapi-tools.json`, then redeploy the hosted agent via the Foundry workflow or local bootstrap flow.
 - Agent tools require Function auth and the Foundry `mindme-tools` Custom Keys connection (`x-functions-key`). Never restore anonymous tool access to work around a missing connection.
-- Timers run in UTC on the current Linux Flex app: daily 07:30 and Sunday 18:00. Do not describe them as local time.
+- Timers run in UTC on the current Linux Flex app: daily at the `/briefing time` setting (07:30 by default) and Sunday 18:00. Do not describe them as local time.
 - Captures are forwarded to memex. There is no queue handler (the legacy `capture_drain` was removed). A forwarding failure must remain retryable, and callback queries must pass the same chat allowlist.
 - `harness/capture_links.py` normalizes Telegram URL/text-link entities (UTF-16
   offsets) before routing text or media captions. Preserve update/message IDs,

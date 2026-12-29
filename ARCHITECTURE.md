@@ -49,7 +49,7 @@ compare-and-swap writes.
 | Function | Trigger | Who may call it | Purpose |
 |---|---|---|---|
 | `telegram_webhook` | `POST /api/telegram_webhook` | Telegram, proven by the `X-Telegram-Bot-Api-Secret-Token` header; then only the allow-listed chat | Every update: commands, captures, voice notes, button taps |
-| `morning_briefing_timer` | `0 * * * * *` (UTC) | timer | Polls every minute; runs the briefing only at the configured UTC morning time (`07:30` by default), with the daily knowledge review and markets check |
+| `morning_briefing_timer` | `0 * * * * *` (UTC) | timer | Polls every minute; runs once per UTC day at the configured time (`07:30` by default, up to 60 minutes late), with the daily knowledge review and markets check |
 | `weekly_review_timer` | `0 0 18 * * 0` (Sunday, UTC) | timer | The weekly review (a plain nudge unless the action briefing is on), then the markets block when enabled |
 | `reaper_poll_timer` | `0 */30 * * * *` (UTC) | timer | Polls GitHub for finished Copilot-agent PRs and dispatches the existing reaper workflow ([github_reapers.py](harness/github_reapers.py)) |
 | `health` | `GET /api/health` | anonymous | Liveness probe only; it checks no dependency |
@@ -210,8 +210,12 @@ These are enforced by tests where they can be. [AGENTS.md](AGENTS.md) has the fu
 
 ### 6.1 The configured morning run
 
-`morning_briefing_timer` polls every minute and fires the morning workflow only
-when UTC HH:MM matches `/briefing time` (`07:30` by default).
+`morning_briefing_timer` polls every minute and fires the morning workflow once per
+UTC day, at `/briefing time` (`07:30` by default) or up to 60 minutes later if a tick was
+late or missed. `_claim_morning_run` saves the day in `system/mindme/morning-run.txt`
+before the run starts, so a failed run reports itself and does not repeat. A storage error
+in the claim fails that tick and the next one tries again. Outside the window, or after the
+day is claimed, a manual trigger does nothing; use `/briefing now`.
 
 - With `MINDME_DAILY_EVOLVE_ENABLED` off it only calls `_deliver_morning_briefing()`.
 - With it on, the run is nested budgets: **285 s** for the run, **75 s** for the briefing,

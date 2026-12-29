@@ -9,7 +9,7 @@ mindMe. Replaces the long-poll `scripts/dev/telegram_bridge.py` in production.
 |---|---|---|
 | HTTP GET `/` | `task_site_root` | Root-only 302 redirect to `/api/tasks`; no configuration reads, cookies or task data. |
 | HTTP POST `/api/telegram_webhook` | `telegram_webhook` | Telegram update receiver. Verifies `X-Telegram-Bot-Api-Secret-Token`. Enforces allowlist. |
-| Timer `0 30 7 * * *` | `morning_briefing_timer` | Sends the daily briefing at 07:30 UTC. With markets enabled, it first checks the market rules and adds one note only when a rule fires. |
+| Timer `0 * * * * *` | `morning_briefing_timer` | Sends the daily briefing once per UTC day at the configured time (07:30 UTC by default). With markets enabled, it first checks the market rules and adds one note only when a rule fires. |
 | Timer `0 0 18 * * 0` | `weekly_review_timer` | Weekly-review nudge, Sunday 18:00 UTC. With markets enabled, the markets block follows as its own message. |
 | Timer `0 */30 * * * *` | `reaper_poll_timer` | Polls GitHub for finished Copilot-agent PRs in mindVault/familyVault and fires the existing reaper workflow via `workflow_dispatch`. Moves the reapers' idle polling off metered GitHub Actions minutes. See [github_reapers.py](github_reapers.py). |
 | HTTP GET `/api/health` | `health` | Uptime probe. |
